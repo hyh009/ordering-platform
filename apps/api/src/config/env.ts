@@ -52,6 +52,18 @@ const envSchema = z.object({
    */
   GEMINI_API_KEY: optionalEnvString(),
   /**
+   * Optional. The `ollama` route's OpenAI-compatible address. Unset means
+   * Ollama's default, `http://localhost:11434/v1`.
+   */
+  OLLAMA_BASE_URL: optionalEnvString(),
+  /**
+   * Optional. The `bedrock-chat-completions` route needs both: a Bedrock API key and the
+   * region whose `bedrock-runtime` endpoint it calls. Either one missing leaves
+   * that route unconfigured, and so the assistant off.
+   */
+  BEDROCK_API_KEY: optionalEnvString(),
+  BEDROCK_REGION: optionalEnvString(),
+  /**
    * Which provider route the assistant runs against. One of the ids in
    * `modules/aiOrdering/runtime/providers.ts`.
    *
