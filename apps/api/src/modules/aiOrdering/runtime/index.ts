@@ -1,6 +1,9 @@
 import { env } from '@src/config/env';
 import { createAiOrderingSummaryCaller } from '@src/modules/aiOrdering/runtime/model';
-import { resolveAiOrderingProvider } from '@src/modules/aiOrdering/runtime/providers';
+import {
+  readAiOrderingProviderConnection,
+  resolveAiOrderingProvider,
+} from '@src/modules/aiOrdering/runtime/providers';
 import { resolveAiOrderingVersion } from '@src/modules/aiOrdering/versions';
 import { logger } from '@src/utils/logger';
 
@@ -32,8 +35,27 @@ export type AiOrderingRuntimeSettings = {
   versionId?: string | undefined;
   provider?: string | undefined;
   apiKey?: string | undefined;
+  /** Where the route sends its calls; absent for routes whose SDK knows. */
+  baseUrl?: string | undefined;
   modelName: string;
 };
+
+function readSettingsFromEnv(): AiOrderingRuntimeSettings {
+  const connection = readAiOrderingProviderConnection(
+    env.AI_ORDERING_PROVIDER,
+    env,
+  );
+
+  return {
+    versionId: env.AI_ORDERING_VERSION_ID,
+    provider: env.AI_ORDERING_PROVIDER,
+    // Each route reads its own credential, so a second provider never has to
+    // be taught here.
+    apiKey: connection?.apiKey,
+    baseUrl: connection?.baseUrl,
+    modelName: env.AI_ORDERING_MODEL,
+  };
+}
 
 /**
  * Resolves the active runtime, or `null` when the assistant is off.
@@ -53,14 +75,7 @@ export type AiOrderingRuntimeSettings = {
  * of a credential existing in the environment.
  */
 export function resolveAiOrderingRuntime(
-  settings: AiOrderingRuntimeSettings = {
-    versionId: env.AI_ORDERING_VERSION_ID,
-    provider: env.AI_ORDERING_PROVIDER,
-    // One provider, so one credential. A second provider makes this a lookup by
-    // `settings.provider`, which is the only place that has to learn about it.
-    apiKey: env.GEMINI_API_KEY,
-    modelName: env.AI_ORDERING_MODEL,
-  },
+  settings: AiOrderingRuntimeSettings = readSettingsFromEnv(),
 ): AiOrderingRuntime | null {
   const config = resolveAiOrderingVersion(settings.versionId);
 
@@ -83,12 +98,14 @@ export function resolveAiOrderingRuntime(
 
   if (!apiKey) {
     logger.warn(
-      { versionId: config.versionId },
-      'AI ordering version is configured but no provider API key is set; the assistant stays disabled',
+      { versionId: config.versionId, provider: provider.id },
+      'AI ordering version is configured but its provider route is not (no API key, or a missing setting such as the region); the assistant stays disabled',
     );
 
     return null;
   }
+
+  const baseUrl = settings.baseUrl;
 
   return {
     config,
@@ -97,6 +114,7 @@ export function resolveAiOrderingRuntime(
     createChatModel: () =>
       provider.adapter.createChatModel({
         apiKey,
+        baseUrl,
         model: settings.modelName,
         temperature: config.temperature,
       }),
@@ -105,6 +123,7 @@ export function resolveAiOrderingRuntime(
       createAiOrderingSummaryCaller({
         model: provider.adapter.createTextModel({
           apiKey,
+          baseUrl,
           model: settings.modelName,
           // The summary feeds later turns, so a sampled one makes the whole
           // conversation irreproducible, not just the turn that wrote it.

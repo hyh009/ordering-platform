@@ -228,20 +228,20 @@ async function run() {
     return;
   }
 
-  const apiKey = env.GEMINI_API_KEY;
-
-  if (!apiKey) {
-    console.error(
-      'No provider credential configured; replay needs a real model.',
-    );
-    process.exitCode = 1;
-    return;
-  }
-
   const provider = resolveAiOrderingProvider(env.AI_ORDERING_PROVIDER);
 
   if (!provider) {
     console.error(`Unknown provider: ${String(env.AI_ORDERING_PROVIDER)}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const connection = provider.adapter.readConnection(env);
+
+  if (!connection) {
+    console.error(
+      `Provider route ${provider.id} is not configured; replay needs a real model.`,
+    );
     process.exitCode = 1;
     return;
   }
@@ -314,7 +314,8 @@ async function run() {
       // Whatever the version says, both sides get.
       createChatModel: () =>
         provider.adapter.createChatModel({
-          apiKey,
+          apiKey: connection.apiKey,
+          baseUrl: connection.baseUrl,
           model: modelName,
           temperature: config.temperature,
         }),
