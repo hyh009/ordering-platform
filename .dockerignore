@@ -1,0 +1,36 @@
+# Docker build context is the repo root (see apps/api/Dockerfile).
+# Keep secrets and local build output out of every image.
+
+# Secrets
+.env
+.env.*
+**/.env
+**/.env.*
+secrets/
+
+# Installed and generated output; the image installs and builds its own
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.pnpm-store/
+
+# Repo tooling and docs the API does not need at runtime or build time
+.git
+.github
+.claude
+.agents
+.codex
+.vscode
+graphify-out
+docs
+openspec
+lessons
+learning-records
+reference
+references
+assets
+skills
+*.md
+
+# Logs
+**/*.log
