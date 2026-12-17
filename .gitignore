@@ -109,3 +109,6 @@ graphify-out/
 # Claude Code agent worktrees: local checkouts, hundreds of MB, rebuilt on
 # demand.
 .claude/worktrees/
+
+# Project-local Ollama install and models (see AI ordering ollama route).
+.ollama/
