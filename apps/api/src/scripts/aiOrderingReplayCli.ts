@@ -316,6 +316,7 @@ async function run() {
         provider.adapter.createChatModel({
           apiKey: connection.apiKey,
           baseUrl: connection.baseUrl,
+          region: connection.region,
           model: modelName,
           temperature: config.temperature,
         }),

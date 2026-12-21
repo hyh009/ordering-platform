@@ -1,4 +1,9 @@
 import {
+  createBedrockConverseChatModel,
+  createBedrockConverseTextModel,
+  toBedrockConverseToolSchema,
+} from '@src/modules/aiOrdering/runtime/bedrockConverse';
+import {
   createGeminiChatModel,
   createGeminiTextModel,
 } from '@src/modules/aiOrdering/runtime/gemini';
@@ -34,6 +39,8 @@ export const aiOrderingProviderIds = [
   'gemini',
   'ollama',
   'bedrock-chat-completions',
+  'bedrock-converse',
+  'bedrock-mantle',
 ] as const;
 
 export type AiOrderingProviderId = (typeof aiOrderingProviderIds)[number];
@@ -43,6 +50,8 @@ export type AiOrderingProviderConnection = {
   apiKey: string;
   /** Omitted when the provider's SDK already knows its own address. */
   baseUrl?: string;
+  /** Set by routes whose SDK builds its own address from a region. */
+  region?: string;
 };
 
 /**
@@ -61,6 +70,7 @@ export type AiOrderingProviderEnv = {
 type ModelInput = {
   apiKey: string;
   baseUrl?: string | undefined;
+  region?: string | undefined;
   model: string;
   temperature?: number;
 };
@@ -111,6 +121,19 @@ const OLLAMA_PLACEHOLDER_API_KEY = 'ollama';
  * providers.
  */
 const OLLAMA_REQUEST_PARAMS = { reasoning_effort: 'none' };
+
+/**
+ * A Converse client cannot be built without a region, and `readConnection`
+ * guarantees one. A caller that skipped it gets a clear failure here instead
+ * of the AWS SDK's own region lookup.
+ */
+function withRegion(input: ModelInput) {
+  if (!input.region) {
+    throw new Error('The bedrock-converse route needs a region.');
+  }
+
+  return { ...input, region: input.region };
+}
 
 const openAiCompatibleConstruction = {
   createChatModel: createOpenAiCompatibleChatModel,
@@ -167,6 +190,50 @@ const adapters: Record<AiOrderingProviderId, AiOrderingProviderAdapter> = {
         ? {
             apiKey: source.BEDROCK_API_KEY,
             baseUrl: `https://bedrock-runtime.${source.BEDROCK_REGION}.amazonaws.com/openai/v1`,
+          }
+        : null,
+    ...openAiCompatibleConstruction,
+  },
+  /**
+   * Amazon Bedrock's native Converse API, with the same Bedrock API key as
+   * `bedrock-chat-completions`.
+   *
+   * Reaches any Bedrock model with tool use, not just the OpenAI ones. The AWS
+   * SDK builds the endpoint from the region, so there is no `baseUrl`. Some
+   * models reject `temperature`; that is not special-cased here.
+   *
+   * The key is sent as a bearer token, which an organization can forbid on
+   * `bedrock-runtime` alone (`bedrock:CallWithBearerToken`) while allowing it
+   * on `bedrock-mantle`. Where that is the case this route needs IAM (SigV4)
+   * credentials, which it does not read yet.
+   */
+  'bedrock-converse': {
+    readConnection: (source) =>
+      source.BEDROCK_API_KEY && source.BEDROCK_REGION
+        ? { apiKey: source.BEDROCK_API_KEY, region: source.BEDROCK_REGION }
+        : null,
+    createChatModel: (input) =>
+      createBedrockConverseChatModel(withRegion(input)),
+    toToolSchema: (schema) => toBedrockConverseToolSchema(schema as never),
+    createTextModel: (input) =>
+      createBedrockConverseTextModel(withRegion(input)),
+  },
+  /**
+   * Amazon Bedrock's newer `bedrock-mantle` endpoint, through its
+   * OpenAI-compatible Chat Completions API, with the same Bedrock API key.
+   *
+   * A separate endpoint from `bedrock-runtime` with its own bearer-token
+   * permission (`bedrock-mantle:CallWithBearerToken`), so a key the runtime
+   * endpoint refuses can still be accepted here. It serves the open-weight
+   * models in OpenAI's wire format; Claude on Mantle speaks Anthropic's
+   * Messages API instead and is not reachable through this route.
+   */
+  'bedrock-mantle': {
+    readConnection: (source) =>
+      source.BEDROCK_API_KEY && source.BEDROCK_REGION
+        ? {
+            apiKey: source.BEDROCK_API_KEY,
+            baseUrl: `https://bedrock-mantle.${source.BEDROCK_REGION}.api.aws/v1`,
           }
         : null,
     ...openAiCompatibleConstruction,

@@ -37,6 +37,8 @@ export type AiOrderingRuntimeSettings = {
   apiKey?: string | undefined;
   /** Where the route sends its calls; absent for routes whose SDK knows. */
   baseUrl?: string | undefined;
+  /** Set by routes whose SDK builds its own address from a region. */
+  region?: string | undefined;
   modelName: string;
 };
 
@@ -53,6 +55,7 @@ function readSettingsFromEnv(): AiOrderingRuntimeSettings {
     // be taught here.
     apiKey: connection?.apiKey,
     baseUrl: connection?.baseUrl,
+    region: connection?.region,
     modelName: env.AI_ORDERING_MODEL,
   };
 }
@@ -106,6 +109,7 @@ export function resolveAiOrderingRuntime(
   }
 
   const baseUrl = settings.baseUrl;
+  const region = settings.region;
 
   return {
     config,
@@ -115,6 +119,7 @@ export function resolveAiOrderingRuntime(
       provider.adapter.createChatModel({
         apiKey,
         baseUrl,
+        region,
         model: settings.modelName,
         temperature: config.temperature,
       }),
@@ -124,6 +129,7 @@ export function resolveAiOrderingRuntime(
         model: provider.adapter.createTextModel({
           apiKey,
           baseUrl,
+          region,
           model: settings.modelName,
           // The summary feeds later turns, so a sampled one makes the whole
           // conversation irreproducible, not just the turn that wrote it.
