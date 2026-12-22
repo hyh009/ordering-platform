@@ -151,7 +151,7 @@ describe('AI ordering user simulator', () => {
         type: 'decision',
         decision: 'accept',
       });
-      expect(guest.seen[1]).toContain('系統幫你按了「接受」');
+      expect(guest.seen[1]).toContain('你選擇了「接受」');
       expect(record.stopReason).toBe('done');
     });
 

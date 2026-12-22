@@ -89,7 +89,7 @@ const ZH_TW: BriefText = {
   },
   screenTitle: '畫面上的東西：',
   screen: [
-    '- 助理提出「提案」時，系統會照你要的內容幫你按「接受」或「拒絕」，你會看到結果。被拒絕時，跟助理說要怎麼改。',
+    '- 助理提出「提案」時，畫面上有「接受」「拒絕」按鈕，你會看到自己選擇了哪一個。選擇「拒絕」時，跟助理說要怎麼改。',
     '- 助理給「選項按鈕」時，要按的話就只回按鈕上一字不差的文字；也可以直接打字回答。',
     '- 你看得到自己的購物車，用它確認助理有沒有做對。',
   ],
@@ -151,7 +151,7 @@ const EN: BriefText = {
   },
   screenTitle: 'What is on screen:',
   screen: [
-    '- When the assistant makes a proposal, the app presses Accept or Reject for you according to what you want, and you see the result. When it is rejected, tell the assistant what to change.',
+    '- When the assistant makes a proposal, it comes with Accept and Reject buttons, and you see which one you chose. When you chose Reject, tell the assistant what to change.',
     '- When the assistant shows option buttons, reply with the exact button text to press one, or just type your answer.',
     '- You can see your own cart; use it to check the assistant got it right.',
   ],

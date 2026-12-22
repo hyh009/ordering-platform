@@ -149,17 +149,17 @@ export function renderSimulatorPrompt(input: {
 /** Code's messages to the guest, in the goal's language. */
 export const SIMULATOR_NOTES = {
   'zh-TW': {
-    codeAccepted: '系統幫你按了「接受」。',
-    codeRejected: (reason: string) =>
-      `系統幫你按了「拒絕」，因為提案跟你要的不一樣（${reason}）。請跟助理說要怎麼改。`,
+    pressedAccept: '你選擇了「接受」。',
+    pressedReject: (reason: string) =>
+      `你選擇了「拒絕」，因為提案跟你要的不一樣（${reason}）。請跟助理說要怎麼改。`,
     endAfterAnswer:
       '你剛才說要離開。看完助理的回覆後，如果還是要離開，只回 [END]；如果還有事要處理，就繼續。',
     retry: '你上一次沒有回任何內容。請打你要傳給助理的話，或只回 [END] 離開。',
   },
   en: {
-    codeAccepted: 'The app pressed Accept for you.',
-    codeRejected: (reason: string) =>
-      `The app pressed Reject for you because the proposal is not what you want (${reason}). Tell the assistant what to change.`,
+    pressedAccept: 'You chose Accept.',
+    pressedReject: (reason: string) =>
+      `You chose Reject because the proposal is not what you want (${reason}). Tell the assistant what to change.`,
     endAfterAnswer:
       'You said you were leaving. Having read the reply, if you still want to leave, reply with just [END]; if something is left to do, carry on.',
     retry:
