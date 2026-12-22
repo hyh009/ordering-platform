@@ -30,7 +30,8 @@ export type SimulatorGoalStep = {
   kind: SimulatorStepKind;
   /**
    * The guest's own cart once this step is done, counting every step before it.
-   * Never shown to the simulator.
+   * Code accepts a proposal that fits any step's cart. Never shown to the
+   * simulator.
    */
   expectedCart?: SimulatorExpectedLine[];
 };
@@ -108,38 +109,12 @@ export type SimulatorAssistantPort = {
   ): Promise<SimulatorDecideResult>;
 };
 
-export type SimulatorRequestedAction =
-  | 'add'
-  | 'update'
-  | 'remove'
-  | 'ask'
-  | 'other';
-
-/** One thing the simulated guest says it asked for in its message. */
-export type SimulatorRequested = {
-  action: SimulatorRequestedAction;
-  product?: string | undefined;
-  quantity?: number | undefined;
-  options?: string[] | undefined;
-};
-
-export type SimulatorStatus = 'continue' | 'done' | 'give_up';
-
-export type SimulatorOutput = {
+/** One reply of the simulated guest, read from its plain text. */
+export type SimulatorReply = {
+  /** What the guest typed to the assistant; empty when it only leaves. */
   message: string;
-  requested: SimulatorRequested[];
-  /** 1-based index into the goal's steps. */
-  currentStep: number;
-  proposalDecision?: 'accept' | 'reject' | 'ignore' | undefined;
-  selectedOption?: string | undefined;
-  status: SimulatorStatus;
-  reason: string;
-};
-
-/** A requested entry with the ids code mapped its names to. */
-export type SimulatorMappedRequested = SimulatorRequested & {
-  productId?: string;
-  optionIds?: string[];
+  /** The guest wrote the leave marker. */
+  leaves: boolean;
 };
 
 /** A cart line the guest owns, as the record stores it. */
@@ -153,8 +128,9 @@ export type SimulatorCartLine = {
 export type SimulatorTurnEvent =
   | {
       type: 'simulator';
-      output: SimulatorOutput;
-      requested: SimulatorMappedRequested[];
+      /** The model's text as written, marker included. */
+      raw: string;
+      reply: SimulatorReply;
       attempts: number;
       durationMs: number;
     }
@@ -168,16 +144,15 @@ export type SimulatorTurnEvent =
   | {
       type: 'decision';
       proposalId: string;
-      decision: 'accept' | 'reject' | 'ignore';
-      decidedBy: 'code' | 'simulator';
-      /** Why code decided as it did. */
+      decision: 'accept' | 'reject';
+      /** Why code rejected it. */
       reason?: string;
       reply?: string;
       durationMs: number;
     }
   | {
       type: 'guard';
-      kind: 'pending_proposal_blocks_end' | 'end_after_answer';
+      kind: 'end_after_answer';
       detail: string;
     };
 
@@ -185,18 +160,6 @@ export type SimulatorTurnRecord = {
   turnNumber: number;
   events: SimulatorTurnEvent[];
   cartAfter: SimulatorCartLine[];
-};
-
-export type SimulatorDriftKind =
-  | 'unmapped_product'
-  | 'unmapped_option'
-  | 'unoffered_choice';
-
-export type SimulatorDriftEvent = {
-  turnNumber: number;
-  kind: SimulatorDriftKind;
-  value: string;
-  detail?: string;
 };
 
 export type SimulatorInvalidOutput = {
@@ -207,8 +170,8 @@ export type SimulatorInvalidOutput = {
 };
 
 export type SimulatorStopReason =
+  /** The guest left the conversation. */
   | 'done'
-  | 'give_up'
   | 'budget_exceeded'
   | 'stalled'
   | 'sim_format_error'
@@ -227,7 +190,6 @@ export type SimulatorConversationRecord = {
   startedAt: string;
   finishedAt: string;
   turns: SimulatorTurnRecord[];
-  driftEvents: SimulatorDriftEvent[];
   invalidOutputs: SimulatorInvalidOutput[];
   assistantRuns: number;
   stopReason: SimulatorStopReason;
@@ -239,7 +201,7 @@ export type SimulatorRunOptions = {
   menu: PublicMenuDto;
   /** Assistant runs allowed when the goal names none. Default 30. */
   turnBudget?: number;
-  /** Consecutive simulator turns with no cart change and no new request. Default 4. */
+  /** Consecutive simulator turns with no change to the guest's cart. Default 6. */
   stallTurns?: number;
   /** Per simulator call. Default 60s. */
   simulatorTimeoutMs?: number;

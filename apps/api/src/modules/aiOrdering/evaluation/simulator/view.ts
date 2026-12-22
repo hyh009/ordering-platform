@@ -2,8 +2,9 @@
  * What the simulated guest sees on each call: the conversation, its own cart,
  * and what is on screen, all as text and by name.
  *
- * Buttons are rendered as text because the guest model cannot press anything;
- * it says which button it presses and code presses it.
+ * Buttons are rendered as text because the guest model cannot press anything:
+ * code presses proposal buttons, and a reply matching an option button's text
+ * presses that button.
  */
 
 import type { AiOrderingResponse, SupportedLocale } from '@repo/shared';
@@ -16,7 +17,6 @@ export type SimulatorTranscriptEntry =
 
 /** What is waiting on the guest's screen right now. */
 export type SimulatorScreen = {
-  proposal?: { summaries: string[] };
   choices?: { question: string; labels: string[] };
 };
 
@@ -37,7 +37,7 @@ const LABELS = {
     screen: '畫面上現在有：',
     nothingOnScreen: '（沒有待處理的按鈕）',
     notes: '注意：',
-    instruction: '請照說明回一個 JSON 物件。',
+    instruction: '請直接打你要傳給助理的話。',
   },
   en: {
     guest: 'You',
@@ -55,7 +55,7 @@ const LABELS = {
     screen: 'On screen now:',
     nothingOnScreen: '(no buttons waiting)',
     notes: 'Note:',
-    instruction: 'Reply with one JSON object as instructed.',
+    instruction: 'Type what you send to the assistant.',
   },
 } as const satisfies Record<SupportedLocale, Record<string, string>>;
 
@@ -126,14 +126,6 @@ export function renderSimulatorPrompt(input: {
 
   lines.push('', labels.screen);
 
-  if (input.screen.proposal) {
-    lines.push(
-      `[${labels.proposal}]`,
-      ...input.screen.proposal.summaries.map((summary) => `- ${summary}`),
-      `(${labels.proposalButtons})`,
-    );
-  }
-
   if (input.screen.choices) {
     lines.push(
       `[${labels.question}] ${input.screen.choices.question}`,
@@ -141,7 +133,7 @@ export function renderSimulatorPrompt(input: {
     );
   }
 
-  if (!input.screen.proposal && !input.screen.choices) {
+  if (!input.screen.choices) {
     lines.push(labels.nothingOnScreen);
   }
 
@@ -157,30 +149,20 @@ export function renderSimulatorPrompt(input: {
 /** Code's messages to the guest, in the goal's language. */
 export const SIMULATOR_NOTES = {
   'zh-TW': {
-    codeAccepted: '你按了「接受」。',
+    codeAccepted: '系統幫你按了「接受」。',
     codeRejected: (reason: string) =>
-      `你按了「拒絕」，因為提案跟你要的不一樣（${reason}）。請跟助理說要怎麼改。`,
-    rejected: '你拒絕了提案。請跟助理說要怎麼改。',
-    pendingBlocksEnd: '畫面上的提案還沒決定，不能結束。請先接受或拒絕。',
+      `系統幫你按了「拒絕」，因為提案跟你要的不一樣（${reason}）。請跟助理說要怎麼改。`,
     endAfterAnswer:
-      '你剛才說要結束。看完助理的回覆後，如果還是要結束，message 留空、status 照樣設定；如果還有事要處理，就繼續。',
-    decisionRequired:
-      '畫面上有提案：請設定 proposalDecision，或打字（設成 ignore）。',
-    retry: (error: string) =>
-      `你上一次的回覆格式不對（${error}）。請只回一個符合格式的 JSON 物件。`,
+      '你剛才說要離開。看完助理的回覆後，如果還是要離開，只回 [END]；如果還有事要處理，就繼續。',
+    retry: '你上一次沒有回任何內容。請打你要傳給助理的話，或只回 [END] 離開。',
   },
   en: {
-    codeAccepted: 'You pressed Accept.',
+    codeAccepted: 'The app pressed Accept for you.',
     codeRejected: (reason: string) =>
-      `You pressed Reject because the proposal is not what you want (${reason}). Tell the assistant what to change.`,
-    rejected: 'You rejected the proposal. Tell the assistant what to change.',
-    pendingBlocksEnd:
-      'A proposal on screen is still undecided, so you cannot end. Accept or reject it first.',
+      `The app pressed Reject for you because the proposal is not what you want (${reason}). Tell the assistant what to change.`,
     endAfterAnswer:
-      'You said you were finishing. Having read the reply, if you still want to end, leave message empty and keep the status; if something is left to do, carry on.',
-    decisionRequired:
-      'A proposal is on screen: set proposalDecision, or type instead (ignore).',
-    retry: (error: string) =>
-      `Your last reply was malformed (${error}). Reply with one JSON object in the required format.`,
+      'You said you were leaving. Having read the reply, if you still want to leave, reply with just [END]; if something is left to do, carry on.',
+    retry:
+      'Your last reply was empty. Type what you send to the assistant, or reply with just [END] to leave.',
   },
 } as const;

@@ -4,7 +4,7 @@
  * Runs only when `AI_ORDERING_LLM_TESTS=true` is in `apps/api/.env`. The guest
  * model is the real one (the `AI_ORDERING_SIM_*` route when set, else the
  * assistant's own); the assistant stays scripted, so what this checks is that a
- * real model's replies parse and carry a plain order to the end.
+ * real model plays a guest in plain text and carries a plain order to the end.
  *
  * The file is read directly because the suite's setup blanks the provider
  * variables so no other test can reach a provider by accident.
