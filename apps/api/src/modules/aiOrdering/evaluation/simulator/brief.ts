@@ -80,32 +80,23 @@ const ZH_TW: BriefText = {
     wait_to_be_asked: '點東西時先不要講選項，等助理問了再回答。',
   },
   endType: {
-    complete: '購物車變成你要的內容後，就結束對話（status 設為 done）。',
+    complete: '購物車變成你要的內容後，就離開對話。',
     abandon:
-      '最後你決定不買了，請助理把你加的東西全部取消。購物車清空後結束對話（status 設為 done）。',
-    question: '你只是想問問題。得到答案後就結束對話（status 設為 done）。',
+      '最後你決定不買了，請助理把你加的東西全部取消。購物車清空後就離開對話。',
+    question: '你只是想問問題。得到答案後就離開對話。',
     sold_out:
-      '你想點的東西可能賣完了。如果助理說賣完，就照步驟決定換別的或放棄；放棄時 status 設為 give_up。',
+      '你想點的東西可能賣完了。如果助理說賣完，就照步驟決定換別的，或直接離開。',
   },
-  screenTitle: '畫面怎麼操作：',
+  screenTitle: '畫面上的東西：',
   screen: [
-    '- 助理提出「提案」時，畫面上會有「接受」「拒絕」按鈕。要按的話把 proposalDecision 設成 accept 或 reject；不按、直接打字就設成 ignore。',
-    '- 助理給「選項按鈕」時，要按的話把 selectedOption 設成按鈕上一字不差的文字；也可以不按，直接打字。',
-    '- 畫面上有提案還沒決定時，不能結束對話。',
+    '- 助理提出「提案」時，系統會照你要的內容幫你按「接受」或「拒絕」，你會看到結果。被拒絕時，跟助理說要怎麼改。',
+    '- 助理給「選項按鈕」時，要按的話就只回按鈕上一字不差的文字；也可以直接打字回答。',
     '- 你看得到自己的購物車，用它確認助理有沒有做對。',
   ],
-  formatTitle: '每次只回一個 JSON 物件，不要有其他文字：',
+  formatTitle: '怎麼回覆：',
   format: [
-    '{',
-    '  "message": "你要打給助理的話；只按按鈕時可以是空字串",',
-    '  "requested": [{ "action": "add|update|remove|ask|other", "product": "品項名稱", "quantity": 1, "options": ["選項名稱"] }],',
-    '  "currentStep": 1,',
-    '  "proposalDecision": "accept|reject|ignore（只有畫面上有提案時才填）",',
-    '  "selectedOption": "按鈕文字（只有按選項按鈕時才填）",',
-    '  "status": "continue|done|give_up",',
-    '  "reason": "一句話說明你為什麼這樣回"',
-    '}',
-    'requested 只列你這句話實際要求的東西；currentStep 是你現在在做第幾個步驟。',
+    '- 直接打你要傳給助理的話，就像在手機上打字，不要加說明、標籤或引號。',
+    '- 要離開對話時，在最後加上 [END]；只想離開、不說話時，只回 [END]。',
   ],
 };
 
@@ -150,33 +141,24 @@ const EN: BriefText = {
   },
   endType: {
     complete:
-      'Once your cart holds what you want, end the conversation (status done).',
+      'Once your cart holds what you want, leave the conversation.',
     abandon:
-      'In the end you decide not to buy: ask the assistant to remove everything you added. Once your cart is empty, end the conversation (status done).',
+      'In the end you decide not to buy: ask the assistant to remove everything you added. Once your cart is empty, leave the conversation.',
     question:
-      'You only want answers. Once answered, end the conversation (status done).',
+      'You only want answers. Once answered, leave the conversation.',
     sold_out:
-      'What you want may be sold out. If the assistant says so, follow your steps to pick something else or give up; to give up, set status give_up.',
+      'What you want may be sold out. If the assistant says so, follow your steps to pick something else, or just leave.',
   },
-  screenTitle: 'How the screen works:',
+  screenTitle: 'What is on screen:',
   screen: [
-    '- When the assistant makes a proposal, Accept and Reject buttons show. To press one, set proposalDecision to accept or reject; to type instead, set it to ignore.',
-    '- When the assistant shows option buttons, set selectedOption to the exact button text to press one, or just type.',
-    '- You cannot end while a proposal is undecided.',
+    '- When the assistant makes a proposal, the app presses Accept or Reject for you according to what you want, and you see the result. When it is rejected, tell the assistant what to change.',
+    '- When the assistant shows option buttons, reply with the exact button text to press one, or just type your answer.',
     '- You can see your own cart; use it to check the assistant got it right.',
   ],
-  formatTitle: 'Reply with one JSON object and nothing else:',
+  formatTitle: 'How to reply:',
   format: [
-    '{',
-    '  "message": "what you type to the assistant; may be empty when you only press a button",',
-    '  "requested": [{ "action": "add|update|remove|ask|other", "product": "item name", "quantity": 1, "options": ["option name"] }],',
-    '  "currentStep": 1,',
-    '  "proposalDecision": "accept|reject|ignore (only when a proposal is on screen)",',
-    '  "selectedOption": "button text (only when pressing an option button)",',
-    '  "status": "continue|done|give_up",',
-    '  "reason": "one line on why"',
-    '}',
-    'requested lists only what this message actually asks for; currentStep is the step you are on.',
+    '- Type only what you send to the assistant, as you would on your phone: no notes, labels or quotes.',
+    '- To leave, end your message with [END]; to leave without saying anything, reply with just [END].',
   ],
 };
 

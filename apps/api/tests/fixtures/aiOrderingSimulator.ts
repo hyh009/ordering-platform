@@ -18,11 +18,11 @@ import type {
 } from '@repo/shared';
 
 // ---------------------------------------------------------------------------
-// Fakes. Nothing here reaches a provider: the guest model replays canned JSON
+// Fakes. Nothing here reaches a provider: the guest model replays canned text
 // and the assistant port replays canned responses over an in-memory cart.
 // ---------------------------------------------------------------------------
 
-export type SimReply = Record<string, unknown> | string | { hang: true };
+export type SimReply = string | { hang: true };
 
 /** A guest model answering each call from `replies`, recording what it saw. */
 export function scriptedGuest(replies: SimReply[]) {
@@ -37,7 +37,7 @@ export function scriptedGuest(replies: SimReply[]) {
       const reply = replies[Math.min(index, replies.length - 1)];
       index += 1;
 
-      if (reply && typeof reply === 'object' && 'hang' in reply) {
+      if (typeof reply === 'object') {
         return new Promise((_, reject) => {
           options?.signal?.addEventListener('abort', () =>
             reject(new Error('aborted')),
@@ -45,29 +45,15 @@ export function scriptedGuest(replies: SimReply[]) {
         });
       }
 
-      return {
-        content: typeof reply === 'string' ? reply : JSON.stringify(reply),
-      };
+      return { content: reply ?? '' };
     },
   };
 
   return { model, seen, calls: () => index };
 }
 
-/** One guest turn in the simulator's output format. */
-export function say(message: string, extra: Record<string, unknown> = {}) {
-  return {
-    message,
-    requested: [],
-    currentStep: 1,
-    status: 'continue',
-    reason: 'test',
-    ...extra,
-  };
-}
-
-export const done = (message = '', extra: Record<string, unknown> = {}) =>
-  say(message, { status: 'done', ...extra });
+/** A guest reply that leaves, after `message` when there is one. */
+export const leave = (message = '') => `${message} [END]`.trim();
 
 export const otherItem = AI_ORDERING_CART_FIXTURE.items.find(
   (item) => item.addedByParticipantId === AI_ORDERING_FIXTURE_PARTICIPANT_OTHER,
@@ -93,6 +79,18 @@ export function addOp(
         optionId,
       })),
     },
+  };
+}
+
+export function removeOp(
+  operationId: string,
+  itemId: string,
+): AiOrderingOperation {
+  return {
+    type: 'remove_own_item',
+    operationId,
+    summary: `remove ${itemId}`,
+    itemId,
   };
 }
 

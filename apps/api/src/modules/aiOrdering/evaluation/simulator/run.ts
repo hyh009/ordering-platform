@@ -2,12 +2,12 @@
  * One simulated conversation: an LLM guest working through a goal against the
  * assistant, until it ends, gives up, or code stops it.
  *
- * The guest model only writes what the guest types and what it presses. Every
- * rule that decides whether the conversation is sound lives here, in code: a
- * proposal still on screen blocks the end, `done` waits for the assistant's
- * answer, a proposal is judged against the expected cart when the goal has one.
- * A rule left to the prompt is a rule a model at temperature 0 breaks the same
- * way every run.
+ * The guest model only plays the guest: it types plain text, and writes the
+ * leave marker when it is done. Everything else is code's: proposals are
+ * accepted or rejected against the goal's expected carts, a reply matching an
+ * option button presses it, and leaving waits until the guest has read the
+ * assistant's answer. A rule left to the prompt is a rule a model at
+ * temperature 0 breaks the same way every run.
  */
 
 import {
@@ -22,7 +22,7 @@ import {
   ownCartLines,
 } from '@src/modules/aiOrdering/evaluation/simulator/expectedCart';
 import { createSimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
-import { parseSimulatorOutput } from '@src/modules/aiOrdering/evaluation/simulator/output';
+import { parseSimulatorReply } from '@src/modules/aiOrdering/evaluation/simulator/output';
 import {
   SIMULATOR_NOTES,
   renderAssistantResponse,
@@ -36,17 +36,13 @@ import type {
   AiOrderingResponse,
   CartDto,
 } from '@repo/shared';
-import type { SimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
 import type {
   SimulatorCartLine,
   SimulatorChoiceAnswer,
   SimulatorConversationRecord,
-  SimulatorDriftEvent,
   SimulatorExpectedLine,
   SimulatorInvalidOutput,
-  SimulatorMappedRequested,
-  SimulatorOutput,
-  SimulatorRequested,
+  SimulatorReply,
   SimulatorRunInput,
   SimulatorStopReason,
   SimulatorTurnEvent,
@@ -58,10 +54,10 @@ import type {
 } from '@src/modules/aiOrdering/evaluation/simulator/view';
 
 export const SIMULATOR_DEFAULT_TURN_BUDGET = 30;
-const DEFAULT_STALL_TURNS = 4;
+const DEFAULT_STALL_TURNS = 6;
 const DEFAULT_SIMULATOR_TIMEOUT_MS = 60_000;
 const DEFAULT_ASSISTANT_TIMEOUT_MS = 120_000;
-/** One retry with the validation error, then the conversation stops. */
+/** One retry after an empty reply, then the conversation stops. */
 const SIMULATOR_ATTEMPTS = 2;
 
 class SimulatorStop extends Error {
@@ -156,66 +152,11 @@ async function withDeadline<T>(
   }
 }
 
-function mapRequested(
-  requested: SimulatorRequested[],
-  menu: SimulatorMenu,
-  turnNumber: number,
-  drift: SimulatorDriftEvent[],
-): SimulatorMappedRequested[] {
-  return requested.map((entry) => {
-    if (!entry.product) {
-      return { ...entry };
-    }
-
-    const productId = menu.findProductId(entry.product);
-
-    if (!productId) {
-      drift.push({
-        turnNumber,
-        kind: 'unmapped_product',
-        value: entry.product,
-      });
-
-      return { ...entry };
-    }
-
-    const optionIds: string[] = [];
-
-    for (const option of entry.options ?? []) {
-      const optionId = menu.findOptionId(productId, option);
-
-      if (optionId) {
-        optionIds.push(optionId);
-      } else {
-        drift.push({
-          turnNumber,
-          kind: 'unmapped_option',
-          value: option,
-          detail: entry.product,
-        });
-      }
-    }
-
-    return { ...entry, productId, optionIds };
-  });
-}
-
 function cartKey(lines: SimulatorCartLine[]): string {
   return JSON.stringify(
     lines
       .map((line) => [line.productId, line.quantity, line.optionIds.join(',')])
       .sort(),
-  );
-}
-
-function requestedKey(requested: SimulatorMappedRequested[]): string {
-  return JSON.stringify(
-    requested.map((entry) => [
-      entry.action,
-      entry.productId ?? entry.product ?? '',
-      entry.quantity ?? null,
-      [...(entry.optionIds ?? entry.options ?? [])].sort(),
-    ]),
   );
 }
 
@@ -237,17 +178,14 @@ export async function runSimulatedConversation(
     options.assistantTimeoutMs ?? DEFAULT_ASSISTANT_TIMEOUT_MS;
 
   const turns: SimulatorTurnRecord[] = [];
-  const driftEvents: SimulatorDriftEvent[] = [];
   const invalidOutputs: SimulatorInvalidOutput[] = [];
   const transcript: SimulatorTranscriptEntry[] = [];
   let notes: string[] = [];
   let cart: SimulatorCartLine[] = [];
   let pendingProposal: PendingProposal | null = null;
   let pendingChoices: PendingChoices | null = null;
-  let currentStep = 1;
   let assistantRuns = 0;
   let stallCount = 0;
-  let lastRequested = requestedKey([]);
   let stopReason: SimulatorStopReason = 'done';
   let stopDetail: string | undefined;
   let turn: SimulatorTurnRecord | null = null;
@@ -270,14 +208,33 @@ export async function runSimulatedConversation(
     assistantRuns += 1;
   };
 
-  const expectedFor = (step: number): SimulatorExpectedLine[] | undefined =>
-    goal.steps[Math.min(step, goal.steps.length) - 1]?.expectedCart;
+  // A goal with no expected cart wants the guest's cart left as it is.
+  const expectedCarts: SimulatorExpectedLine[][] = goal.steps.flatMap((step) =>
+    step.expectedCart ? [step.expectedCart] : [],
+  );
+
+  if (expectedCarts.length === 0) {
+    expectedCarts.push([]);
+  }
+
+  /**
+   * Accept when the cart after the proposal fits any step's expected cart:
+   * the guest may say several steps at once, so code does not track which step
+   * it is on. Rejects with the first step's reason.
+   */
+  const judge = (proposal: PendingProposal) => {
+    const after = applyOperations(cart, proposal.operations);
+    const checks = expectedCarts.map((expected) =>
+      checkAgainstExpected(menu, after, expected),
+    );
+
+    return checks.find((check) => check.consistent) ?? checks[0]!;
+  };
 
   const decide = async (
     events: SimulatorTurnEvent[],
     proposal: PendingProposal,
     decision: 'accept' | 'reject',
-    decidedBy: 'code' | 'simulator',
     reason?: string,
   ) => {
     spendRun();
@@ -294,7 +251,6 @@ export async function runSimulatedConversation(
       type: 'decision',
       proposalId: proposal.proposalId,
       decision,
-      decidedBy,
       ...(reason ? { reason } : {}),
       ...(result.reply ? { reply: result.reply } : {}),
       durationMs: now() - started,
@@ -344,15 +300,6 @@ export async function runSimulatedConversation(
   };
 
   const screen = (): SimulatorScreen => ({
-    ...(pendingProposal
-      ? {
-          proposal: {
-            summaries: pendingProposal.operations.map(
-              (operation) => operation.summary,
-            ),
-          },
-        }
-      : {}),
     ...(pendingChoices
       ? {
           choices: {
@@ -366,7 +313,8 @@ export async function runSimulatedConversation(
   const askSimulator = async (
     turnNumber: number,
   ): Promise<{
-    output: SimulatorOutput;
+    raw: string;
+    reply: SimulatorReply;
     attempts: number;
     durationMs: number;
   }> => {
@@ -391,27 +339,24 @@ export async function runSimulatedConversation(
         (signal) => simulatorModel.invoke(messages, { signal }),
       );
       const raw = extractText(result.content);
-      const parsed = parseSimulatorOutput(raw);
+      const parsed = parseSimulatorReply(raw);
 
       if (parsed.ok) {
         return {
-          output: parsed.output,
+          raw,
+          reply: parsed.reply,
           attempts: attempt,
           durationMs: now() - started,
         };
       }
 
       invalidOutputs.push({ turnNumber, attempt, raw, error: parsed.error });
-      // The model sees what it wrote next to what was wrong with it.
-      messages.push(
-        new AIMessage(raw),
-        new HumanMessage(notesText.retry(parsed.error)),
-      );
+      messages.push(new AIMessage(raw), new HumanMessage(notesText.retry));
     }
 
     throw new SimulatorStop(
       'sim_format_error',
-      `${SIMULATOR_ATTEMPTS} malformed replies in a row`,
+      `${SIMULATOR_ATTEMPTS} empty replies in a row`,
     );
   };
 
@@ -419,124 +364,54 @@ export async function runSimulatedConversation(
     const { events, turnNumber } = record;
     const cartBefore = cartKey(cart);
 
-    // A proposal the goal can judge is decided by code, before the guest speaks.
-    const expected = pendingProposal ? expectedFor(currentStep) : undefined;
-
-    if (pendingProposal && expected) {
-      const check = checkAgainstExpected(
-        menu,
-        applyOperations(cart, pendingProposal.operations),
-        expected,
-      );
+    // Code presses the proposal's buttons before the guest speaks.
+    if (pendingProposal) {
+      const check = judge(pendingProposal);
 
       if (check.consistent) {
-        await decide(events, pendingProposal, 'accept', 'code');
+        await decide(events, pendingProposal, 'accept');
         notes.push(notesText.codeAccepted);
       } else {
-        await decide(events, pendingProposal, 'reject', 'code', check.reason);
+        await decide(events, pendingProposal, 'reject', check.reason);
         notes.push(notesText.codeRejected(check.reason));
       }
     }
 
-    const { output, attempts, durationMs } = await askSimulator(turnNumber);
+    const { raw, reply, attempts, durationMs } = await askSimulator(turnNumber);
     notes = [];
-    const requested = mapRequested(
-      output.requested,
-      menu,
-      turnNumber,
-      driftEvents,
-    );
-    events.push({ type: 'simulator', output, requested, attempts, durationMs });
-    currentStep = Math.max(1, Math.min(output.currentStep, goal.steps.length));
+    events.push({ type: 'simulator', raw, reply, attempts, durationMs });
 
-    const ending = output.status !== 'continue';
-
-    if (pendingProposal) {
-      const decision = output.proposalDecision;
-
-      if (decision === 'accept' || decision === 'reject') {
-        await decide(events, pendingProposal, decision, 'simulator');
-
-        if (decision === 'reject' && !output.message) {
-          notes.push(notesText.rejected);
-        }
-      } else if (output.message) {
-        // Typing over the proposal: the port settles it as superseded.
-        events.push({
-          type: 'decision',
-          proposalId: pendingProposal.proposalId,
-          decision: 'ignore',
-          decidedBy: 'simulator',
-          durationMs: 0,
-        });
-      } else if (!ending) {
-        notes.push(notesText.decisionRequired);
-      }
-    }
-
-    let message = output.message;
-    let answer: SimulatorChoiceAnswer | undefined;
-
-    if (output.selectedOption) {
+    if (reply.message) {
       const option = pendingChoices?.options.find(
-        (candidate) => candidate.label.trim() === output.selectedOption?.trim(),
+        (candidate) => candidate.label.trim() === reply.message,
       );
+      const answer =
+        pendingChoices && option
+          ? { promptId: pendingChoices.promptId, optionId: option.id }
+          : undefined;
 
-      if (pendingChoices && option) {
-        answer = { promptId: pendingChoices.promptId, optionId: option.id };
-        message = message || option.label;
-      } else {
-        driftEvents.push({
-          turnNumber,
-          kind: 'unoffered_choice',
-          value: output.selectedOption,
-          ...(pendingChoices
-            ? { detail: pendingChoices.options.map((o) => o.label).join(' | ') }
-            : {}),
-        });
-        message = message || output.selectedOption;
-      }
-    }
+      await send(events, reply.message, answer);
 
-    if (message) {
-      await send(events, message, answer);
-
-      // The guest has not seen this answer yet: it may be "sold out" or a new
-      // question. The end counts only once the guest has read it and still ends.
-      if (ending) {
+      // The guest has not read this answer yet: it may be "sold out" or a new
+      // question. Leaving counts only once the guest has read it and still goes.
+      if (reply.leaves) {
         events.push({
           type: 'guard',
           kind: 'end_after_answer',
-          detail: `${output.status} deferred until the guest has seen the answer`,
+          detail: 'leaving deferred until the guest has read the answer',
         });
         notes.push(notesText.endAfterAnswer);
       }
-    } else if (ending) {
-      if (pendingProposal) {
-        events.push({
-          type: 'guard',
-          kind: 'pending_proposal_blocks_end',
-          detail: `${output.status} refused: proposal ${pendingProposal.proposalId} undecided`,
-        });
-        notes.push(notesText.pendingBlocksEnd);
-      } else {
-        throw new SimulatorStop(
-          output.status === 'done' ? 'done' : 'give_up',
-          output.reason,
-        );
-      }
+    } else if (reply.leaves) {
+      throw new SimulatorStop('done');
     }
 
-    const key = requestedKey(requested);
-    const newRequest = requested.length > 0 && key !== lastRequested;
-    lastRequested = requested.length > 0 ? key : lastRequested;
-    stallCount =
-      cartKey(cart) === cartBefore && !newRequest ? stallCount + 1 : 0;
+    stallCount = cartKey(cart) === cartBefore ? stallCount + 1 : 0;
 
     if (stallCount >= stallTurns) {
       throw new SimulatorStop(
         'stalled',
-        `${stallTurns} turns without a cart change or a new request`,
+        `${stallTurns} turns without a change to the guest's cart`,
       );
     }
   };
@@ -553,8 +428,8 @@ export async function runSimulatedConversation(
   try {
     takeCart(await assistantCall((signal) => assistant.getCart({ signal })));
 
-    // Guard turns spend no assistant run, so the budget alone cannot end a
-    // guest that keeps refusing to decide; this bound can.
+    // A turn may spend no assistant run; this bound ends a conversation the
+    // budget alone would not.
     for (let turnNumber = 1; turnNumber <= budget * 3; turnNumber += 1) {
       if (options.signal?.aborted) {
         throw new SimulatorStop('cancelled');
@@ -591,7 +466,6 @@ export async function runSimulatedConversation(
     startedAt,
     finishedAt: new Date(now()).toISOString(),
     turns,
-    driftEvents,
     invalidOutputs,
     assistantRuns,
     stopReason,
