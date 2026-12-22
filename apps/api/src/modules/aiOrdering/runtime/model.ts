@@ -52,11 +52,10 @@ export type AiOrderingTextModel = {
 /**
  * LangChain content, flattened to a string.
  *
- * Module-private: the summary caller below is the only caller. A provider file
- * that needs the same flattening should export it again rather than reach for
- * it, so the shared surface says what is actually shared.
+ * Exported for the user simulator, which reads its guest model's replies the
+ * same way the summary caller below reads a summary.
  */
-function extractText(content: unknown): string {
+export function extractText(content: unknown): string {
   if (typeof content === 'string') {
     return content;
   }
