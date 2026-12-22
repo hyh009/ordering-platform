@@ -370,10 +370,10 @@ export async function runSimulatedConversation(
 
       if (check.consistent) {
         await decide(events, pendingProposal, 'accept');
-        notes.push(notesText.codeAccepted);
+        notes.push(notesText.pressedAccept);
       } else {
         await decide(events, pendingProposal, 'reject', check.reason);
-        notes.push(notesText.codeRejected(check.reason));
+        notes.push(notesText.pressedReject(check.reason));
       }
     }
 
