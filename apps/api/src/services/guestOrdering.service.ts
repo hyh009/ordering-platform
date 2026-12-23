@@ -14,7 +14,21 @@ import type {
 } from '@repo/shared';
 import type { GuestTokenClaims } from '@src/services/guestToken.service';
 
-export type { CreateCartResult } from '@src/modules/guestOrdering/guestOrdering.data.service';
+export type {
+  CreateCartResult,
+  GuestCartItemDeps,
+} from '@src/modules/guestOrdering/guestOrdering.data.service';
+
+/**
+ * The guest cart-item operations (get, add, update, remove) on injected
+ * storage. Defaults are the real repositories and clock; the AI ordering eval
+ * passes in-memory ones to run the real cart rules.
+ */
+export function createGuestCartItemOperations(
+  ...args: Parameters<typeof data.createGuestCartItemOperations>
+) {
+  return data.createGuestCartItemOperations(...args);
+}
 
 /**
  * Public join result returned to routes. The data layer's `cartId` (used only as

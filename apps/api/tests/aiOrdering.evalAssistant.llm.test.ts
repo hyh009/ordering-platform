@@ -16,6 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { goal } from './fixtures/aiOrderingSimulator.js';
 import {
   AI_ORDERING_MENU_FIXTURE,
+  AI_ORDERING_MODIFIER_FIXTURE,
+  AI_ORDERING_PRODUCT_FIXTURE,
   AI_ORDERING_STORE_FIXTURE,
 } from '../src/modules/aiOrdering/evaluation/fixture.js';
 import { runSimulatedConversation } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
@@ -84,6 +86,8 @@ describe.skipIf(!enabled)(
           snapshot: {
             store: AI_ORDERING_STORE_FIXTURE,
             menu: AI_ORDERING_MENU_FIXTURE,
+            products: AI_ORDERING_PRODUCT_FIXTURE,
+            modifiers: AI_ORDERING_MODIFIER_FIXTURE,
           },
           runtime,
           locale: 'zh-TW',

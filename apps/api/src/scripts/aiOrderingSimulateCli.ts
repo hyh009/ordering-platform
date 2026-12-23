@@ -9,6 +9,8 @@ import { env } from '@src/config/env';
 import { resolveAiOrderingRuntime } from '@src/modules/aiOrdering';
 import {
   AI_ORDERING_MENU_FIXTURE,
+  AI_ORDERING_MODIFIER_FIXTURE,
+  AI_ORDERING_PRODUCT_FIXTURE,
   AI_ORDERING_STORE_FIXTURE,
 } from '@src/modules/aiOrdering/evaluation/fixture';
 import { runSimulatedConversation } from '@src/modules/aiOrdering/evaluation/simulator';
@@ -148,6 +150,8 @@ async function main(): Promise<void> {
   let snapshot: AiOrderingEvalStoreSnapshot = {
     store: AI_ORDERING_STORE_FIXTURE,
     menu: AI_ORDERING_MENU_FIXTURE,
+    products: AI_ORDERING_PRODUCT_FIXTURE,
+    modifiers: AI_ORDERING_MODIFIER_FIXTURE,
   };
 
   if (args.storeId) {
