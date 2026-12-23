@@ -4,12 +4,16 @@ import { MemorySaver } from '@langchain/langgraph';
 import { createSimulatorCartEntity } from '@src/modules/aiOrdering/evaluation/simulator/cart';
 import { toSimulatorModelCall } from '@src/modules/aiOrdering/evaluation/simulator/trace';
 import { createInMemoryAiOrderingRateLimiter } from '@src/modules/aiOrdering/rateLimit';
-import { createMemoryAiOrderingRepository } from '@src/repositories/aiOrdering/memory.repository';
-import { createMemoryCartRepository } from '@src/repositories/cart/memory.repository';
-import { createMemoryProductRepository } from '@src/repositories/product/memory.repository';
-import { productRepository } from '@src/repositories/product/repository';
-import { createMemoryProductModifierRepository } from '@src/repositories/productModifier/memory.repository';
-import { productModifierRepository } from '@src/repositories/productModifier/repository';
+import { createMemoryAiOrderingRepository } from '@src/repositories/aiOrdering/repository';
+import { createMemoryCartRepository } from '@src/repositories/cart/repository';
+import {
+  createMemoryProductRepository,
+  productRepository,
+} from '@src/repositories/product/repository';
+import {
+  createMemoryProductModifierRepository,
+  productModifierRepository,
+} from '@src/repositories/productModifier/repository';
 import { storeRepository } from '@src/repositories/store/repository';
 import { createAiOrderingService } from '@src/services/aiOrdering.service';
 import { createGuestCartItemOperations } from '@src/services/guestOrdering.service';

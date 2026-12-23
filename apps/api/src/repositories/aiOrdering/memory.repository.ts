@@ -20,10 +20,28 @@ import type {
   FindAiOrderingConversationInput,
 } from '@src/repositories/aiOrdering/repository';
 
+/**
+ * Everything a guest's conversation needs. The merchant's unanswered list is
+ * not part of a simulated guest's run, so it is left out, not stubbed.
+ */
+export type MemoryAiOrderingRepository = Pick<
+  AiOrderingRepository,
+  | 'findByParticipant'
+  | 'create'
+  | 'appendTurn'
+  | 'updateSummary'
+  | 'listByStore'
+  | 'countByStore'
+  | 'findById'
+  | 'findProposal'
+  | 'recordProposalDecision'
+  | 'setProposalResults'
+>;
+
 export function createMemoryAiOrderingRepository(input: {
   newId: (prefix: string) => string;
   now: () => Date;
-}): AiOrderingRepository {
+}): MemoryAiOrderingRepository {
   const conversations: AiOrderingConversationEntity[] = [];
 
   const copy = <T>(value: T): T => structuredClone(value);
@@ -127,15 +145,6 @@ export function createMemoryAiOrderingRepository(input: {
         (c) => c.id === find.conversationId && c.storeId === find.storeId,
       );
       return found ? copy(found) : null;
-    },
-
-    // The merchant's unanswered list is not part of a simulated guest's run.
-    async listUnanswered() {
-      return [];
-    },
-
-    async countUnanswered() {
-      return 0;
     },
 
     async findProposal(find) {

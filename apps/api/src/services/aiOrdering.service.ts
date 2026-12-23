@@ -97,7 +97,15 @@ const MAX_REQUESTS_PER_WINDOW = 10;
 const IN_FLIGHT_LOCK_TTL_MS = 180_000;
 
 export type AiOrderingServiceDeps = {
-  conversations: AiOrderingRepository;
+  conversations: Pick<
+    AiOrderingRepository,
+    | 'findByParticipant'
+    | 'create'
+    | 'appendTurn'
+    | 'updateSummary'
+    | 'recordProposalDecision'
+    | 'setProposalResults'
+  >;
   findStore: (storeId: string) => Promise<StoreEntity | null>;
   getPublicMenu: (storeId: string) => Promise<PublicMenuDto>;
   getGuestCart: (claims: GuestTokenClaims) => Promise<CartDto>;

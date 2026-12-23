@@ -198,3 +198,5 @@ export type UpdateAiOrderingSummaryInput = {
 
 export const aiOrderingRepository: AiOrderingRepository =
   aiOrderingMongoRepository;
+
+export { createMemoryAiOrderingRepository } from '@src/repositories/aiOrdering/memory.repository';

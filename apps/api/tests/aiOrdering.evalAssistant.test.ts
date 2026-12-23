@@ -23,17 +23,20 @@ import { runSimulatedConversation } from '../src/modules/aiOrdering/evaluation/s
 import { toGeminiToolSchema } from '../src/modules/aiOrdering/runtime/geminiSchema.js';
 import { AI_ORDERING_V1_2026_09_30 } from '../src/modules/aiOrdering/versions/index.js';
 import { aiOrderingMongoRepository } from '../src/repositories/aiOrdering/mongo.repository.js';
-import { createMemoryCartRepository } from '../src/repositories/cart/memory.repository.js';
-import { cartRepository } from '../src/repositories/cart/repository.js';
-import { createMemoryProductRepository } from '../src/repositories/product/memory.repository.js';
-import { productRepository } from '../src/repositories/product/repository.js';
-import { createMemoryProductModifierRepository } from '../src/repositories/productModifier/memory.repository.js';
-import { productModifierRepository } from '../src/repositories/productModifier/repository.js';
-import { createAiOrderingEvalService } from '../src/services/aiOrderingEval.service.js';
 import {
-  createGuestCartItemOperations,
-  guestOrderingService,
-} from '../src/services/guestOrdering.service.js';
+  cartRepository,
+  createMemoryCartRepository,
+} from '../src/repositories/cart/repository.js';
+import {
+  createMemoryProductRepository,
+  productRepository,
+} from '../src/repositories/product/repository.js';
+import {
+  createMemoryProductModifierRepository,
+  productModifierRepository,
+} from '../src/repositories/productModifier/repository.js';
+import { createAiOrderingEvalService } from '../src/services/aiOrderingEval.service.js';
+import { createGuestCartItemOperations } from '../src/services/guestOrdering.service.js';
 
 import type { AiOrderingRuntime } from '../src/modules/aiOrdering/index.js';
 import type { CartItemInput, UpdateCartItemRequest } from '@repo/shared';
@@ -240,10 +243,6 @@ describe('the simulator port on the real AI ordering service', () => {
           key as keyof typeof aiOrderingMongoRepository,
         ),
       ),
-      vi.spyOn(guestOrderingService, 'getGuestCart'),
-      vi.spyOn(guestOrderingService, 'addCartItem'),
-      vi.spyOn(guestOrderingService, 'updateCartItem'),
-      vi.spyOn(guestOrderingService, 'removeCartItem'),
       ...[cartRepository, productRepository, productModifierRepository].flatMap(
         (repository) =>
           Object.keys(repository).map((key) =>
