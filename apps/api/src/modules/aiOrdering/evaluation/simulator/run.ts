@@ -37,6 +37,7 @@ import type {
   CartDto,
 } from '@repo/shared';
 import type {
+  SimulatorAssistantRunTrace,
   SimulatorCartLine,
   SimulatorChoiceAnswer,
   SimulatorConversationRecord,
@@ -190,8 +191,31 @@ export async function runSimulatedConversation(
   let stopDetail: string | undefined;
   let turn: SimulatorTurnRecord | null = null;
 
+  const trace: SimulatorAssistantRunTrace[] | undefined = assistant.takeTrace
+    ? []
+    : undefined;
+
   const assistantCall = <T>(work: (signal: AbortSignal) => Promise<T>) =>
     withDeadline('assistant', assistantTimeoutMs, options.signal, work);
+
+  /**
+   * An assistant run, with the model calls behind it kept beside the record.
+   * Kept when the run fails too: that is the run someone will want to read.
+   */
+  const assistantRun = async <T>(
+    run: SimulatorAssistantRunTrace['run'],
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await assistantCall(work);
+    } finally {
+      const calls = assistant.takeTrace?.();
+
+      if (trace && calls) {
+        trace.push({ turnNumber: turn?.turnNumber ?? 0, run, calls });
+      }
+    }
+  };
 
   const takeCart = (next: CartDto) => {
     cart = ownCartLines(next, assistant.participantId);
@@ -239,7 +263,7 @@ export async function runSimulatedConversation(
   ) => {
     spendRun();
     const started = now();
-    const result = await assistantCall((signal) =>
+    const result = await assistantRun('decide', (signal) =>
       assistant.decideProposal(
         { proposalId: proposal.proposalId, decision },
         { signal },
@@ -269,7 +293,7 @@ export async function runSimulatedConversation(
     spendRun();
     transcript.push({ who: 'guest', text: message });
     const started = now();
-    const result = await assistantCall((signal) =>
+    const result = await assistantRun('send', (signal) =>
       assistant.send({ message, ...(answer ? { answer } : {}) }, { signal }),
     );
     const response: AiOrderingResponse = result.response;
@@ -471,5 +495,6 @@ export async function runSimulatedConversation(
     stopReason,
     ...(stopDetail ? { stopDetail } : {}),
     finalOwnCart: cart,
+    ...(trace ? { trace } : {}),
   };
 }

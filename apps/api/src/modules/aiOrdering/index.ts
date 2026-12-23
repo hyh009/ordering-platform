@@ -70,3 +70,4 @@ export { aiOrderingVersionFingerprint } from '@src/modules/aiOrdering/versions/f
 export type { AiOrderingRateLimiter } from '@src/modules/aiOrdering/rateLimit';
 export type { AiOrderingRuntime } from '@src/modules/aiOrdering/runtime';
 export type { AiOrderingRunRecord } from '@src/modules/aiOrdering/runtime/agent';
+export type { AiOrderingModelCallObserver } from '@src/modules/aiOrdering/runtime/debugTrace';

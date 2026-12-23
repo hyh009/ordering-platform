@@ -11,6 +11,7 @@ import {
 
 import type { BaseMessage } from '@langchain/core/messages';
 import type { AiOrderingModelCallRecord } from '@src/models/aiOrdering/model';
+import type { AiOrderingModelCallObserver } from '@src/modules/aiOrdering/runtime/debugTrace';
 import type {
   AiOrderingAgentInput,
   AiOrderingRunRecord,
@@ -119,10 +120,13 @@ export async function runClosingModelCall({
   handler,
   record,
   callSignal,
-}: ProviderCallContext): Promise<AIMessage> {
+  onModelCall,
+}: ProviderCallContext & {
+  onModelCall?: AiOrderingModelCallObserver | undefined;
+}): Promise<AIMessage> {
   record.modelCalls += 1;
 
-  const closing = await handler({
+  const closingRequest = {
     ...request,
     tools: [],
     // Without this the model has no idea its job changed: it sees its own
@@ -136,7 +140,22 @@ export async function runClosingModelCall({
     // call does not belong in it.
     messages: [...request.messages, new HumanMessage(CLOSING_NOTE)],
     modelSettings: { ...request.modelSettings, signal: callSignal() },
-  });
+  };
+  const trace = {
+    callNumber: record.modelCalls,
+    messages: closingRequest.messages as BaseMessage[],
+    toolNames: [],
+  };
+  let closing: AIMessage;
+
+  try {
+    closing = (await handler(closingRequest)) as AIMessage;
+  } catch (error) {
+    onModelCall?.({ ...trace, error });
+    throw error;
+  }
+
+  onModelCall?.({ ...trace, output: closing });
   record.cacheReadTokens += readCacheReadTokens(closing);
 
   return closing;

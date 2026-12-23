@@ -1,4 +1,5 @@
 import type { CartDto, PublicMenuDto } from '@repo/shared';
+import type { StoreEntity } from '@src/models/store/model';
 
 /**
  * Frozen menu and cart for AI ordering tests, and the baseline for version
@@ -19,6 +20,18 @@ export const AI_ORDERING_FIXTURE_STORE_ID = 'store-ai-eval';
 export const AI_ORDERING_FIXTURE_CART_ID = 'cart-ai-eval';
 export const AI_ORDERING_FIXTURE_PARTICIPANT_SELF = 'participant-self';
 export const AI_ORDERING_FIXTURE_PARTICIPANT_OTHER = 'participant-other';
+
+/** The store the fixture menu belongs to. Proposals wait for the guest. */
+export const AI_ORDERING_STORE_FIXTURE: StoreEntity = {
+  id: AI_ORDERING_FIXTURE_STORE_ID,
+  organizationId: 'org-ai-eval',
+  profile: { displayName: { 'zh-TW': '測試小館', en: 'Test Diner' } },
+  locale: { defaultLocale: 'zh-TW', supportedLocales: ['zh-TW', 'en'] },
+  operation: { businessHours: [], serviceFeeRate: 0.1, orderModes: [] },
+  status: 'active',
+  createdAt: new Date('2026-09-30T00:00:00.000Z'),
+  updatedAt: new Date('2026-09-30T00:00:00.000Z'),
+};
 
 export const AI_ORDERING_MENU_FIXTURE: PublicMenuDto = {
   groups: [

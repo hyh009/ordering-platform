@@ -89,6 +89,42 @@ export type SimulatorDecideResult = {
   cart: CartDto;
 };
 
+/** One message of a model call, as plain JSON. */
+export type SimulatorTraceMessage = {
+  /** `system`, `human`, `ai` or `tool`. */
+  role: string;
+  content: string;
+  toolCalls?: { name: string; args: unknown }[];
+  /** On a `tool` message: the call it answers. */
+  toolCallId?: string;
+};
+
+/** One call the assistant made to its model. */
+export type SimulatorModelCall = {
+  /** 1-based within the assistant run, so a repair reads as call 2. */
+  callNumber: number;
+  /** The tools the model was offered. */
+  toolNames: string[];
+  /** Everything the model was sent, system prompt included. */
+  messages: SimulatorTraceMessage[];
+  output?: SimulatorTraceMessage;
+  /** The provider error, when the call failed. */
+  error?: string;
+};
+
+/**
+ * The model calls behind one assistant run.
+ *
+ * Holds prompts and tool calls: for super admin debugging only. It is its own
+ * field on the record so a merchant-facing view can drop it whole.
+ */
+export type SimulatorAssistantRunTrace = {
+  turnNumber: number;
+  /** The run's event in that turn: a message sent, or a proposal decided. */
+  run: 'send' | 'decide';
+  calls: SimulatorModelCall[];
+};
+
 /**
  * Everything a guest can do in the ordering panel, and nothing more.
  *
@@ -107,6 +143,11 @@ export type SimulatorAssistantPort = {
     input: { proposalId: string; decision: 'accept' | 'reject' },
     options: SimulatorPortCallOptions,
   ): Promise<SimulatorDecideResult>;
+  /**
+   * The model calls made since the last take. Present only on a port that
+   * drives a real assistant; the record then carries a `trace`.
+   */
+  takeTrace?(): SimulatorModelCall[];
 };
 
 /** One reply of the simulated guest, read from its plain text. */
@@ -195,6 +236,8 @@ export type SimulatorConversationRecord = {
   stopReason: SimulatorStopReason;
   stopDetail?: string;
   finalOwnCart: SimulatorCartLine[];
+  /** Present when the port records model calls. Super admin only. */
+  trace?: SimulatorAssistantRunTrace[];
 };
 
 export type SimulatorRunOptions = {

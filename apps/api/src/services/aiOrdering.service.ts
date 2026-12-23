@@ -69,6 +69,7 @@ import type {
 } from '@src/models/aiOrdering/model';
 import type { StoreEntity } from '@src/models/store/model';
 import type {
+  AiOrderingModelCallObserver,
   AiOrderingRateLimiter,
   AiOrderingRunRecord,
   AiOrderingRuntime,
@@ -120,6 +121,12 @@ export type AiOrderingServiceDeps = {
    */
   getCheckpointer: () => Promise<BaseCheckpointSaver>;
   rateLimiter: AiOrderingRateLimiter;
+  /**
+   * Watches every model call of one agent run, named by `runId`. The default
+   * writes the debug text file when `AI_ORDERING_DEBUG_DIR` is set; an
+   * evaluation run reads the calls into its record instead.
+   */
+  observeModelCalls: (runId: string) => AiOrderingModelCallObserver | undefined;
   newId: (prefix: string) => string;
   now: () => Date;
 };
@@ -471,7 +478,7 @@ export class AiOrderingService {
       // Unused on a resume: the labels were written when the proposal was made.
       locale: 'zh-TW',
       guestMessage: '',
-      onModelCall: createAiOrderingDebugTrace(`accept-${input.proposalId}`),
+      onModelCall: this.deps.observeModelCalls(`accept-${input.proposalId}`),
       newId: this.deps.newId,
       toToolSchema: (schema) => input.runtime.toToolSchema(schema),
       model: input.runtime.createChatModel(),
@@ -854,7 +861,7 @@ export class AiOrderingService {
       // The labels follow the guest's interface.
       locale: request.locale ?? store.locale.defaultLocale,
       guestMessage: request.message,
-      onModelCall: createAiOrderingDebugTrace(`turn-${proposalId}`),
+      onModelCall: this.deps.observeModelCalls(`turn-${proposalId}`),
       newId: (prefix) =>
         prefix === 'proposal' ? proposalId : this.deps.newId(prefix),
       toToolSchema: (schema) => runtime.toToolSchema(schema),
@@ -1161,6 +1168,7 @@ export function createAiOrderingService(
       windowMs: RATE_LIMIT_WINDOW_MS,
       lockTtlMs: IN_FLIGHT_LOCK_TTL_MS,
     }),
+    observeModelCalls: (runId) => createAiOrderingDebugTrace(runId),
     newId: (prefix) => `${prefix}-${randomUUID()}`,
     now: () => new Date(),
     ...overrides,
