@@ -1,0 +1,62 @@
+[
+  {
+    "id": "fixture-rice",
+    "source": "pinned",
+    "seed": 1,
+    "locale": "zh-TW",
+    "rules": [],
+    "knobs": {
+      "delivery": "all_at_once",
+      "naming": "exact",
+      "tone": "polite",
+      "options": "say_all"
+    },
+    "endType": "complete",
+    "steps": [
+      {
+        "text": "點一碗白飯",
+        "kind": "order",
+        "expectedCart": [{ "productId": "prod-rice", "quantity": 1 }]
+      }
+    ]
+  },
+  {
+    "id": "fixture-milk-tea-asked",
+    "source": "pinned",
+    "seed": 2,
+    "locale": "zh-TW",
+    "rules": [],
+    "knobs": {
+      "delivery": "one_by_one",
+      "naming": "casual",
+      "tone": "brief",
+      "options": "wait_to_be_asked"
+    },
+    "endType": "complete",
+    "steps": [
+      {
+        "text": "點一杯珍珠奶茶，甜度冰塊等助理問了才說",
+        "kind": "order",
+        "expectedCart": [
+          {
+            "productId": "prod-milk-tea",
+            "quantity": 1,
+            "optionIds": ["opt-sugar-half", "opt-ice-less"]
+          }
+        ]
+      }
+    ],
+    "answers": [
+      {
+        "productId": "prod-milk-tea",
+        "modifierId": "mod-sugar",
+        "optionIds": ["opt-sugar-half"]
+      },
+      {
+        "productId": "prod-milk-tea",
+        "modifierId": "mod-ice",
+        "optionIds": ["opt-ice-less"]
+      }
+    ]
+  }
+]

@@ -26,6 +26,7 @@ import {
 import mongoose from 'mongoose';
 
 import { CART_LINE_MAX_QUANTITY, mergeChangedCartItem } from './cartItemMerge';
+import { buildSelectedOptionSnapshots } from './selectedOptions';
 import {
   CartRepricedError,
   checkSubmittedItems,
@@ -50,7 +51,6 @@ import type {
   CartItemSnapshot,
   CartStatus,
   OrderingParticipantSnapshot,
-  SelectedModifierOptionSnapshot,
 } from '@src/models/cart/model';
 import type { OrderEntity } from '@src/models/order/model';
 import type { ProductModifierEntity } from '@src/models/productModifier/model';
@@ -249,80 +249,6 @@ async function loadProductModifiers(
 
   const ids = new Set(modifierIds);
   return modifiers.filter((modifier) => ids.has(modifier.id));
-}
-
-function buildSelectedOptionSnapshots(
-  modifiers: ProductModifierEntity[],
-  selectedOptions: CartItemInput['selectedOptions'],
-): SelectedModifierOptionSnapshot[] {
-  const selections = selectedOptions ?? [];
-  const modifierById = new Map(
-    modifiers.map((modifier) => [modifier.id, modifier]),
-  );
-
-  const invalidSelection = (reason: string, details?: unknown) =>
-    new BadRequestError(
-      reason,
-      ERROR_CODES.MODIFIER_SELECTION_INVALID,
-      details,
-    );
-
-  const snapshots: SelectedModifierOptionSnapshot[] = [];
-  const countByModifier = new Map<string, number>();
-
-  for (const selection of selections) {
-    const modifier = modifierById.get(selection.modifierId);
-    if (!modifier) {
-      throw invalidSelection('Unknown modifier for this product', {
-        modifierId: selection.modifierId,
-      });
-    }
-
-    const option = modifier.options.find(
-      (candidate) => candidate.id === selection.optionId,
-    );
-    if (!option || !option.isActive) {
-      throw invalidSelection('Unknown modifier option', {
-        modifierId: selection.modifierId,
-        optionId: selection.optionId,
-      });
-    }
-
-    if (option.isSoldOut) {
-      throw invalidSelection('Modifier option is sold out', {
-        modifierId: selection.modifierId,
-        optionId: selection.optionId,
-        reason: 'option_sold_out',
-      });
-    }
-
-    countByModifier.set(
-      selection.modifierId,
-      (countByModifier.get(selection.modifierId) ?? 0) + 1,
-    );
-
-    snapshots.push({
-      modifierId: modifier.id,
-      modifierName: modifier.name,
-      optionId: option.id,
-      optionName: option.name,
-      priceAdjustment: option.priceAdjustment,
-    });
-  }
-
-  for (const modifier of modifiers) {
-    const count = countByModifier.get(modifier.id) ?? 0;
-    if (count < modifier.minSelect || count > modifier.maxSelect) {
-      throw invalidSelection('Modifier selection count is out of bounds', {
-        modifierId: modifier.id,
-        minSelect: modifier.minSelect,
-        maxSelect: modifier.maxSelect,
-        selected: count,
-      });
-    }
-  }
-
-  return snapshots;
 }
 
 async function buildCartItemSnapshot(

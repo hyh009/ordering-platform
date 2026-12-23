@@ -26,7 +26,7 @@ export type AiOrderingModelCallObserver = (
  * Text only. A provider may return content as a list of parts that repeats the
  * tool call in its own wire format; the call is printed once, from `tool_calls`.
  */
-function renderContent(content: unknown): string {
+export function renderAiOrderingMessageText(content: unknown): string {
   if (typeof content === 'string') {
     return content;
   }
@@ -63,7 +63,11 @@ function renderMessage(message: BaseMessage): string {
   const name = type === 'tool' && message.name ? ` ${message.name}` : '';
   const heading = `---- [${type}${status === 'error' ? ' error' : ''}]${name}`;
 
-  return [heading, renderContent(message.content), ...renderToolCalls(message)]
+  return [
+    heading,
+    renderAiOrderingMessageText(message.content),
+    ...renderToolCalls(message),
+  ]
     .filter((part) => part.length > 0)
     .join('\n');
 }

@@ -286,7 +286,10 @@ export function createAiOrderingPlanningMiddleware(
     wrapModelCall: async (request, handler) => {
       const providerContext = { request, handler, record, callSignal };
       if (record.phase === 'closing') {
-        return runClosingModelCall(providerContext);
+        return runClosingModelCall({
+          ...providerContext,
+          onModelCall: input.onModelCall,
+        });
       }
 
       const planningContext: PlanningCallContext = {
