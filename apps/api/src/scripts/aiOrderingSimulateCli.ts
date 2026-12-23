@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { connectMongo } from '@src/config/db';
-import { env } from '@src/config/env';
-import { resolveAiOrderingRuntime } from '@src/modules/aiOrdering';
 import {
   AI_ORDERING_MENU_FIXTURE,
   AI_ORDERING_MODIFIER_FIXTURE,
@@ -14,12 +12,14 @@ import {
   AI_ORDERING_STORE_FIXTURE,
 } from '@src/modules/aiOrdering/evaluation/fixture';
 import { runSimulatedConversation } from '@src/modules/aiOrdering/evaluation/simulator';
-import { resolveAiOrderingProvider } from '@src/modules/aiOrdering/runtime/providers';
 import { aiOrderingEvalService } from '@src/services/aiOrderingEval.service';
 import mongoose from 'mongoose';
 
 import type { SimulatorGoal } from '@src/modules/aiOrdering/evaluation/simulator';
-import type { AiOrderingEvalStoreSnapshot } from '@src/services/aiOrderingEval.service';
+import type {
+  AiOrderingEvalModels,
+  AiOrderingEvalStoreSnapshot,
+} from '@src/services/aiOrderingEval.service';
 
 /**
  * Runs simulated guests against the real ordering assistant and writes one
@@ -101,29 +101,6 @@ function readGoals(file: string): SimulatorGoal[] {
   return goals as SimulatorGoal[];
 }
 
-function createSimulatorModel() {
-  // The guest's own route is optional and read here only, so it is not part
-  // of the validated server env; the assistant's route is.
-  const providerId =
-    process.env.AI_ORDERING_SIM_PROVIDER || env.AI_ORDERING_PROVIDER;
-  const modelName = process.env.AI_ORDERING_SIM_MODEL || env.AI_ORDERING_MODEL;
-  const provider = resolveAiOrderingProvider(providerId);
-  const connection = provider?.adapter.readConnection(env);
-
-  if (!provider || !connection || !modelName) {
-    return null;
-  }
-
-  return {
-    name: `${provider.id}/${modelName}`,
-    model: provider.adapter.createTextModel({
-      ...connection,
-      model: modelName,
-      temperature: 0,
-    }),
-  };
-}
-
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
 
@@ -136,16 +113,23 @@ async function main(): Promise<void> {
   const goals = readGoals(args.goals).filter(
     (goal) => args.match === undefined || goal.id.includes(args.match),
   );
-  const runtime = resolveAiOrderingRuntime();
-  const simulator = createSimulatorModel();
+  let models: AiOrderingEvalModels;
 
-  if (!runtime || !simulator) {
+  try {
+    models = aiOrderingEvalService.resolveModels();
+  } catch (error) {
     console.error(
-      'The assistant or the simulated guest has no model: set AI_ORDERING_PROVIDER / AI_ORDERING_MODEL with its credentials (and optionally AI_ORDERING_SIM_PROVIDER / AI_ORDERING_SIM_MODEL).',
+      `${error instanceof Error ? error.message : String(error)}: set AI_ORDERING_PROVIDER / AI_ORDERING_MODEL with its credentials (and optionally AI_ORDERING_SIM_PROVIDER / AI_ORDERING_SIM_MODEL).`,
     );
     process.exitCode = 1;
     return;
   }
+
+  const { runtime } = models;
+  const simulator = {
+    name: `${models.choices.simulator.provider}/${models.choices.simulator.model}`,
+    model: models.simulatorModel,
+  };
 
   let snapshot: AiOrderingEvalStoreSnapshot = {
     store: AI_ORDERING_STORE_FIXTURE,

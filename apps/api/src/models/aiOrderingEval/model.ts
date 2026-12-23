@@ -1,0 +1,185 @@
+import type {
+  AiOrderingEvalConversationStatus,
+  AiOrderingEvalModelChoice,
+  AiOrderingEvalRunStatus,
+  PublicMenuDto,
+} from '@repo/shared';
+import type { AiOrderingPromptPrelude } from '@src/models/aiOrdering/model';
+import type {
+  SimulatorAssistantRunTrace,
+  SimulatorCartLine,
+  SimulatorGoal,
+  SimulatorInvalidOutput,
+  SimulatorStopReason,
+  SimulatorTraceMessage,
+  SimulatorTurnRecord,
+} from '@src/modules/aiOrdering/evaluation/simulator/types';
+
+/**
+ * One batch of simulated conversations against one store.
+ *
+ * Holds what the batch needs to be read — and rerun — without the code that
+ * started it: the goals, the menu as it was read at start, and the model
+ * choices. The conversations themselves live in their own collection, one
+ * document each, so a long batch never grows one document past its limit.
+ */
+export type AiOrderingEvalRunEntity = {
+  id: string;
+  organizationId: string;
+  storeId: string;
+  status: AiOrderingEvalRunStatus;
+  versionId: string;
+  models: {
+    assistant: AiOrderingEvalModelChoice;
+    simulator: AiOrderingEvalModelChoice;
+  };
+  turnBudget?: number;
+  goals: SimulatorGoal[];
+  /** The public menu read once at start: every conversation saw this one. */
+  menu: PublicMenuDto;
+  /**
+   * The unchanging opening of the assistant's prompt, once per distinct text
+   * across the batch. Each stored model call points here instead of repeating
+   * the core instructions and the menu on every call.
+   */
+  promptPreludes: AiOrderingPromptPrelude[];
+  rerunOfRunId?: string;
+  createdByUserId: string;
+  error?: string;
+  startedAt?: Date;
+  finishedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+/** A stored trace message: its text, or a pointer into a run's prelude. */
+export type AiOrderingEvalTraceMessage = {
+  role: string;
+  content?: string;
+  prelude?: { hash: string; part: AiOrderingEvalPreludePart };
+  toolCalls?: { name: string; args: unknown }[];
+  toolCallId?: string;
+};
+
+export type AiOrderingEvalPreludePart = 'core_instructions' | 'store_data';
+
+export type AiOrderingEvalTraceRun = {
+  turnNumber: number;
+  run: 'send' | 'decide';
+  calls: {
+    callNumber: number;
+    toolNames: string[];
+    messages: AiOrderingEvalTraceMessage[];
+    output?: AiOrderingEvalTraceMessage;
+    error?: string;
+  }[];
+};
+
+/**
+ * One simulated conversation of a run.
+ *
+ * Created `pending` with the run, so a goal that never started is still on
+ * record. Turns are appended as they finish; the rest is written once, when
+ * the conversation ends.
+ */
+export type AiOrderingEvalConversationEntity = {
+  id: string;
+  runId: string;
+  /** The goal's position in the run, from 0. */
+  index: number;
+  goal: SimulatorGoal;
+  status: AiOrderingEvalConversationStatus;
+  models?: { simulator?: string; assistant?: string };
+  brief?: string;
+  turns: SimulatorTurnRecord[];
+  invalidOutputs: SimulatorInvalidOutput[];
+  assistantRuns: number;
+  stopReason?: SimulatorStopReason;
+  stopDetail?: string;
+  finalOwnCart: SimulatorCartLine[];
+  /** Prompts and tool calls. Kept apart from the turns: super admin only. */
+  trace?: AiOrderingEvalTraceRun[];
+  error?: string;
+  startedAt?: Date;
+  finishedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+/**
+ * A conversation as a run's list reads it: everything but the turns, the trace
+ * and the other bulky fields, with the turns counted instead.
+ */
+export type AiOrderingEvalConversationSummary = Omit<
+  AiOrderingEvalConversationEntity,
+  'turns' | 'trace' | 'invalidOutputs' | 'finalOwnCart' | 'brief' | 'models'
+> & { turnCount: number };
+
+/**
+ * A trace as stored: every message that repeats a prelude's core instructions
+ * or store data is replaced by a pointer to that prelude, so each model call
+ * keeps only what changes from call to call.
+ *
+ * A message that matches no prelude keeps its text. Matching is on the exact
+ * text, which is what was sent, so nothing a reader needs is lost.
+ */
+export function compactAiOrderingEvalTrace(
+  trace: SimulatorAssistantRunTrace[],
+  preludes: AiOrderingPromptPrelude[],
+): AiOrderingEvalTraceRun[] {
+  const known = new Map<
+    string,
+    { hash: string; part: AiOrderingEvalPreludePart }
+  >();
+
+  for (const prelude of preludes) {
+    known.set(prelude.coreInstructions, {
+      hash: prelude.hash,
+      part: 'core_instructions',
+    });
+    known.set(prelude.storeData, { hash: prelude.hash, part: 'store_data' });
+  }
+
+  const compact = (
+    message: SimulatorTraceMessage,
+  ): AiOrderingEvalTraceMessage => {
+    const prelude = message.content ? known.get(message.content) : undefined;
+
+    if (!prelude) {
+      return { ...message };
+    }
+
+    const { content: _content, ...rest } = message;
+    void _content;
+    return { ...rest, prelude: { ...prelude } };
+  };
+
+  return trace.map((run) => ({
+    turnNumber: run.turnNumber,
+    run: run.run,
+    calls: run.calls.map((call) => ({
+      callNumber: call.callNumber,
+      toolNames: [...call.toolNames],
+      messages: call.messages.map(compact),
+      ...(call.output ? { output: { ...call.output } } : {}),
+      ...(call.error !== undefined ? { error: call.error } : {}),
+    })),
+  }));
+}
+
+/** A run's conversations by status. */
+export type AiOrderingEvalStatusCounts = Record<
+  AiOrderingEvalConversationStatus,
+  number
+>;
+
+export function emptyAiOrderingEvalStatusCounts(): AiOrderingEvalStatusCounts {
+  return {
+    pending: 0,
+    running: 0,
+    finished: 0,
+    cancelled: 0,
+    interrupted: 0,
+    failed: 0,
+  };
+}

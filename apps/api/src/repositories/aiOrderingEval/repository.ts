@@ -1,0 +1,110 @@
+import {
+  aiOrderingEvalConversationMongoRepository,
+  aiOrderingEvalRunMongoRepository,
+} from '@src/repositories/aiOrderingEval/mongo.repository';
+
+import type {
+  AiOrderingEvalConversationStatus,
+  AiOrderingEvalRunStatus,
+} from '@repo/shared';
+import type { AiOrderingPromptPrelude } from '@src/models/aiOrdering/model';
+import type {
+  AiOrderingEvalConversationEntity,
+  AiOrderingEvalConversationSummary,
+  AiOrderingEvalRunEntity,
+} from '@src/models/aiOrderingEval/model';
+import type { SimulatorTurnRecord } from '@src/modules/aiOrdering/evaluation/simulator/types';
+
+export type CreateAiOrderingEvalRunInput = Omit<
+  AiOrderingEvalRunEntity,
+  'createdAt' | 'updatedAt' | 'promptPreludes'
+>;
+
+export type UpdateAiOrderingEvalRunInput = Partial<
+  Pick<AiOrderingEvalRunEntity, 'status' | 'startedAt' | 'finishedAt' | 'error'>
+>;
+
+export type AiOrderingEvalRunRepository = {
+  create(input: CreateAiOrderingEvalRunInput): Promise<AiOrderingEvalRunEntity>;
+  findById(runId: string): Promise<AiOrderingEvalRunEntity | null>;
+  /** Newest first. */
+  list(input: {
+    skip: number;
+    limit: number;
+  }): Promise<AiOrderingEvalRunEntity[]>;
+  count(): Promise<number>;
+  /**
+   * Writes `update` only while the run's status is one of `whenStatus`, so a
+   * cancel and the run's own last write cannot overwrite each other. `null`
+   * when the run was not in one of them.
+   */
+  update(
+    runId: string,
+    update: UpdateAiOrderingEvalRunInput,
+    whenStatus: readonly AiOrderingEvalRunStatus[],
+  ): Promise<AiOrderingEvalRunEntity | null>;
+  /** Adds each prelude whose hash the run does not hold yet. */
+  addPromptPreludes(
+    runId: string,
+    preludes: AiOrderingPromptPrelude[],
+  ): Promise<void>;
+  /** Every run that is pending or running, as `interrupted`. Returns their ids. */
+  interruptActive(now: Date): Promise<string[]>;
+};
+
+export type CreateAiOrderingEvalConversationInput = Pick<
+  AiOrderingEvalConversationEntity,
+  'id' | 'runId' | 'index' | 'goal'
+>;
+
+export type FinishAiOrderingEvalConversationInput = Pick<
+  AiOrderingEvalConversationEntity,
+  | 'status'
+  | 'models'
+  | 'brief'
+  | 'turns'
+  | 'invalidOutputs'
+  | 'assistantRuns'
+  | 'stopReason'
+  | 'stopDetail'
+  | 'finalOwnCart'
+  | 'trace'
+  | 'finishedAt'
+>;
+
+export type AiOrderingEvalConversationRepository = {
+  /** All `pending`, in one write. */
+  createMany(input: CreateAiOrderingEvalConversationInput[]): Promise<void>;
+  /** In goal order, without the bulky fields. */
+  listByRun(runId: string): Promise<AiOrderingEvalConversationSummary[]>;
+  findById(input: {
+    runId: string;
+    conversationId: string;
+  }): Promise<AiOrderingEvalConversationEntity | null>;
+  countByStatus(
+    runIds: string[],
+  ): Promise<
+    Map<string, Partial<Record<AiOrderingEvalConversationStatus, number>>>
+  >;
+  /** Starts a pending conversation. `false` when it was no longer pending. */
+  markRunning(conversationId: string, startedAt: Date): Promise<boolean>;
+  appendTurn(conversationId: string, turn: SimulatorTurnRecord): Promise<void>;
+  finish(
+    conversationId: string,
+    input: FinishAiOrderingEvalConversationInput,
+  ): Promise<void>;
+  fail(conversationId: string, error: string, finishedAt: Date): Promise<void>;
+  /** Moves one run's conversations from one status to another. */
+  setStatusByRun(input: {
+    runIds: string[];
+    from: AiOrderingEvalConversationStatus;
+    to: AiOrderingEvalConversationStatus;
+    at: Date;
+  }): Promise<void>;
+};
+
+export const aiOrderingEvalRunRepository: AiOrderingEvalRunRepository =
+  aiOrderingEvalRunMongoRepository;
+
+export const aiOrderingEvalConversationRepository: AiOrderingEvalConversationRepository =
+  aiOrderingEvalConversationMongoRepository;

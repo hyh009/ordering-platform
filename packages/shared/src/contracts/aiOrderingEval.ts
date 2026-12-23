@@ -1,0 +1,348 @@
+import { z } from 'zod';
+
+import { supportedLocales } from './metadata.js';
+
+import type {
+  AiOrderingPromptPreludeDto,
+  AiOrderingResponse,
+} from './aiOrdering.js';
+import type { ApiSuccessResponse } from './api.js';
+import type { SupportedLocale } from './metadata.js';
+import type { PublicMenuDto } from './publicMenu.js';
+
+// ── AI ordering evaluation ──────────────────────────────────────────────────
+// Batches of simulated guests run against a real store's menu, started and
+// read by platform super admins. The records hold prompts and tool calls: they
+// are the platform's debugging material, not a merchant's.
+
+const evalIdSchema = z.string().trim().min(1).max(120);
+const evalTextSchema = z.string().trim().min(1).max(2000);
+
+export const aiOrderingEvalStepKinds = [
+  'order',
+  'landmine',
+  'question',
+  'end',
+] as const;
+
+export const aiOrderingEvalEndTypes = [
+  'complete',
+  'abandon',
+  'question',
+  'sold_out',
+] as const;
+
+const expectedLineSchema = z.object({
+  productId: evalIdSchema,
+  quantity: z.number().int().min(1).max(99),
+  optionIds: z.array(evalIdSchema).max(30).optional(),
+});
+
+/**
+ * One goal a simulated guest works through. Accepted as-is until the goal
+ * generator can produce them from a suite config.
+ */
+export const aiOrderingEvalGoalSchema = z.object({
+  id: evalIdSchema,
+  source: z.enum(['pinned', 'sampled']),
+  seed: z.number().int(),
+  locale: z.enum(supportedLocales),
+  rules: z.array(evalIdSchema).max(50),
+  knobs: z.object({
+    delivery: z.enum(['all_at_once', 'one_by_one']),
+    naming: z.enum(['exact', 'casual']),
+    tone: z.enum(['polite', 'brief', 'chatty']),
+    options: z.enum(['say_all', 'wait_to_be_asked']),
+  }),
+  endType: z.enum(aiOrderingEvalEndTypes),
+  steps: z
+    .array(
+      z.object({
+        text: evalTextSchema,
+        kind: z.enum(aiOrderingEvalStepKinds),
+        expectedCart: z.array(expectedLineSchema).max(50).optional(),
+      }),
+    )
+    .min(1)
+    .max(30),
+  answers: z
+    .array(
+      z.object({
+        productId: evalIdSchema,
+        modifierId: evalIdSchema,
+        optionIds: z.array(evalIdSchema).max(30),
+      }),
+    )
+    .max(50)
+    .optional(),
+  maxTurns: z.number().int().min(1).max(100).optional(),
+});
+
+/** A provider route and model, as `AI_ORDERING_PROVIDER` / `_MODEL` name them. */
+const modelChoiceSchema = z.object({
+  provider: evalIdSchema,
+  model: evalIdSchema,
+});
+
+export const startAiOrderingEvalRunRequestSchema = z.object({
+  storeId: evalIdSchema,
+  goals: z.array(aiOrderingEvalGoalSchema).min(1).max(100),
+  /** Assistant runs per conversation when a goal names none. */
+  turnBudget: z.number().int().min(1).max(100).optional(),
+  /** Either side falls back to the server's configured route. */
+  models: z
+    .object({
+      assistant: modelChoiceSchema.optional(),
+      simulator: modelChoiceSchema.optional(),
+    })
+    .optional(),
+});
+
+export const aiOrderingEvalRunParamsSchema = z.object({
+  runId: evalIdSchema,
+});
+
+export const aiOrderingEvalConversationParamsSchema = z.object({
+  runId: evalIdSchema,
+  conversationId: evalIdSchema,
+});
+
+export const listAiOrderingEvalRunsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional().default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).optional().default(20),
+});
+
+/**
+ * - `pending`: accepted, not started yet.
+ * - `interrupted`: the server stopped while it was pending or running. Rerun it.
+ * - `failed`: stopped by an unexpected error, not by the simulator's own rules.
+ */
+export const aiOrderingEvalRunStatuses = [
+  'pending',
+  'running',
+  'finished',
+  'cancelled',
+  'interrupted',
+  'failed',
+] as const;
+
+/**
+ * `pending` until it starts. A conversation the runner ended on its own rules
+ * — even `budget_exceeded` — is `finished`; `stopReason` says how. One stopped
+ * by a cancel, or never started because of one, is `cancelled`.
+ */
+export const aiOrderingEvalConversationStatuses = [
+  'pending',
+  'running',
+  'finished',
+  'cancelled',
+  'interrupted',
+  'failed',
+] as const;
+
+export const aiOrderingEvalStopReasons = [
+  'done',
+  'budget_exceeded',
+  'stalled',
+  'sim_format_error',
+  'simulator_error',
+  'assistant_error',
+  'timeout',
+  'cancelled',
+] as const;
+
+export type AiOrderingEvalGoal = z.infer<typeof aiOrderingEvalGoalSchema>;
+export type AiOrderingEvalModelChoice = z.infer<typeof modelChoiceSchema>;
+export type StartAiOrderingEvalRunRequest = z.infer<
+  typeof startAiOrderingEvalRunRequestSchema
+>;
+export type AiOrderingEvalRunParams = z.infer<
+  typeof aiOrderingEvalRunParamsSchema
+>;
+export type AiOrderingEvalConversationParams = z.infer<
+  typeof aiOrderingEvalConversationParamsSchema
+>;
+export type ListAiOrderingEvalRunsQuery = z.infer<
+  typeof listAiOrderingEvalRunsQuerySchema
+>;
+export type AiOrderingEvalRunStatus =
+  (typeof aiOrderingEvalRunStatuses)[number];
+export type AiOrderingEvalConversationStatus =
+  (typeof aiOrderingEvalConversationStatuses)[number];
+export type AiOrderingEvalStopReason =
+  (typeof aiOrderingEvalStopReasons)[number];
+
+export type AiOrderingEvalRunSummaryDto = {
+  id: string;
+  organizationId: string;
+  storeId: string;
+  status: AiOrderingEvalRunStatus;
+  /** The prompt version the assistant ran. */
+  versionId: string;
+  models: {
+    assistant: AiOrderingEvalModelChoice;
+    simulator: AiOrderingEvalModelChoice;
+  };
+  turnBudget?: number;
+  goalCount: number;
+  /** The run's conversations by status, counted when read. */
+  counts: Record<AiOrderingEvalConversationStatus, number>;
+  /** The run this one repeats, when it was started as a rerun. */
+  rerunOfRunId?: string;
+  createdByUserId: string;
+  /** Why the run itself failed, when it did. */
+  error?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AiOrderingEvalConversationSummaryDto = {
+  id: string;
+  runId: string;
+  /** The goal's position in the run, from 0. */
+  index: number;
+  goalId: string;
+  locale: SupportedLocale;
+  status: AiOrderingEvalConversationStatus;
+  stopReason?: AiOrderingEvalStopReason;
+  stopDetail?: string;
+  assistantRuns: number;
+  turnCount: number;
+  error?: string;
+  startedAt?: string;
+  finishedAt?: string;
+};
+
+export type AiOrderingEvalRunDetailDto = AiOrderingEvalRunSummaryDto & {
+  goals: AiOrderingEvalGoal[];
+  /** The menu as read when the run started; every conversation saw this one. */
+  menu: PublicMenuDto;
+  /**
+   * The unchanging opening of the assistant's prompt, once per distinct text
+   * across the run. A conversation's trace points at it by hash.
+   */
+  promptPreludes: AiOrderingPromptPreludeDto[];
+  conversations: AiOrderingEvalConversationSummaryDto[];
+};
+
+export type AiOrderingEvalChoiceAnswerDto = {
+  promptId: string;
+  optionId: string;
+};
+
+export type AiOrderingEvalTurnEventDto =
+  | {
+      type: 'simulator';
+      /** The guest model's text as written, leave marker included. */
+      raw: string;
+      reply: { message: string; leaves: boolean };
+      attempts: number;
+      durationMs: number;
+    }
+  | {
+      type: 'assistant';
+      message: string;
+      answer?: AiOrderingEvalChoiceAnswerDto;
+      response: AiOrderingResponse;
+      durationMs: number;
+    }
+  | {
+      type: 'decision';
+      proposalId: string;
+      decision: 'accept' | 'reject';
+      reason?: string;
+      reply?: string;
+      durationMs: number;
+    }
+  | {
+      type: 'guard';
+      kind: 'end_after_answer';
+      detail: string;
+    };
+
+export type AiOrderingEvalCartLineDto = {
+  itemId: string;
+  productId: string;
+  quantity: number;
+  optionIds: string[];
+};
+
+export type AiOrderingEvalTurnDto = {
+  turnNumber: number;
+  events: AiOrderingEvalTurnEventDto[];
+  /** The guest's own cart lines once the turn was done. */
+  cartAfter: AiOrderingEvalCartLineDto[];
+};
+
+/**
+ * One message of an assistant model call.
+ *
+ * A message that is part of a prompt prelude carries `prelude` instead of its
+ * text: the text is in the run's `promptPreludes` under that hash.
+ */
+export type AiOrderingEvalTraceMessageDto = {
+  role: string;
+  content?: string;
+  prelude?: { hash: string; part: 'core_instructions' | 'store_data' };
+  toolCalls?: { name: string; args: unknown }[];
+  toolCallId?: string;
+};
+
+export type AiOrderingEvalTraceRunDto = {
+  turnNumber: number;
+  run: 'send' | 'decide';
+  calls: {
+    callNumber: number;
+    toolNames: string[];
+    messages: AiOrderingEvalTraceMessageDto[];
+    output?: AiOrderingEvalTraceMessageDto;
+    error?: string;
+  }[];
+};
+
+export type AiOrderingEvalConversationDetailDto =
+  AiOrderingEvalConversationSummaryDto & {
+    goal: AiOrderingEvalGoal;
+    seed: number;
+    models: { simulator?: string; assistant?: string };
+    /** The brief the guest model was given. Present once it finished. */
+    brief?: string;
+    turns: AiOrderingEvalTurnDto[];
+    invalidOutputs: {
+      turnNumber: number;
+      attempt: number;
+      raw: string;
+      error: string;
+    }[];
+    finalOwnCart: AiOrderingEvalCartLineDto[];
+    /**
+     * Every assistant model call: prompts and tool calls. Kept apart from the
+     * turns so a merchant-facing read can leave it out whole.
+     */
+    trace?: AiOrderingEvalTraceRunDto[];
+  };
+
+export type StartAiOrderingEvalRunSuccessResponse = ApiSuccessResponse<{
+  run: AiOrderingEvalRunSummaryDto;
+}>;
+
+export type ListAiOrderingEvalRunsSuccessResponse = ApiSuccessResponse<{
+  runs: AiOrderingEvalRunSummaryDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}>;
+
+export type GetAiOrderingEvalRunSuccessResponse = ApiSuccessResponse<{
+  run: AiOrderingEvalRunDetailDto;
+}>;
+
+export type CancelAiOrderingEvalRunSuccessResponse = ApiSuccessResponse<{
+  run: AiOrderingEvalRunSummaryDto;
+}>;
+
+export type GetAiOrderingEvalConversationSuccessResponse = ApiSuccessResponse<{
+  conversation: AiOrderingEvalConversationDetailDto;
+}>;

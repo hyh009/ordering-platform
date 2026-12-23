@@ -1,4 +1,5 @@
 export * from './contracts/aiOrdering.js';
+export * from './contracts/aiOrderingEval.js';
 export * from './contracts/api.js';
 export * from './contracts/asset.js';
 export * from './contracts/auth.js';

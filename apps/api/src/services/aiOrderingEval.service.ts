@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { MemorySaver } from '@langchain/langgraph';
+import { env } from '@src/config/env';
+import { resolveAiOrderingRuntime } from '@src/modules/aiOrdering';
 import { createSimulatorCartEntity } from '@src/modules/aiOrdering/evaluation/simulator/cart';
 import { toSimulatorModelCall } from '@src/modules/aiOrdering/evaluation/simulator/trace';
 import { createInMemoryAiOrderingRateLimiter } from '@src/modules/aiOrdering/rateLimit';
+import {
+  readAiOrderingProviderConnection,
+  resolveAiOrderingProvider,
+} from '@src/modules/aiOrdering/runtime/providers';
 import { createMemoryAiOrderingRepository } from '@src/repositories/aiOrdering/repository';
 import { createMemoryCartRepository } from '@src/repositories/cart/repository';
 import {
@@ -19,13 +25,15 @@ import { createAiOrderingService } from '@src/services/aiOrdering.service';
 import { createGuestCartItemOperations } from '@src/services/guestOrdering.service';
 import { publicStoreService } from '@src/services/publicStore.service';
 import { ERROR_CODES } from '@src/utils/errorCode.js';
-import { NotFoundError } from '@src/utils/errors';
+import { BadRequestError, NotFoundError } from '@src/utils/errors';
 
 import type {
+  AiOrderingEvalModelChoice,
   AiOrderingOperation,
   PublicMenuDto,
   SupportedLocale,
 } from '@repo/shared';
+import type { AiOrderingPromptPrelude } from '@src/models/aiOrdering/model';
 import type { ProductEntity } from '@src/models/product/model';
 import type { ProductModifierEntity } from '@src/models/productModifier/model';
 import type { StoreEntity } from '@src/models/store/model';
@@ -34,6 +42,7 @@ import type {
   SimulatorAssistantPort,
   SimulatorModelCall,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
+import type { AiOrderingTextModel } from '@src/modules/aiOrdering/runtime/model';
 import type { AiOrderingServiceDeps } from '@src/services/aiOrdering.service';
 
 /**
@@ -66,6 +75,29 @@ export type AiOrderingEvalServiceDeps = {
   listModifiers: (storeId: string) => Promise<ProductModifierEntity[]>;
 };
 
+/** The two models one batch runs on, and the route names they were picked by. */
+export type AiOrderingEvalModels = {
+  runtime: AiOrderingRuntime;
+  simulatorModel: AiOrderingTextModel;
+  choices: {
+    assistant: AiOrderingEvalModelChoice;
+    simulator: AiOrderingEvalModelChoice;
+  };
+};
+
+export type AiOrderingEvalModelRequest = {
+  assistant?: AiOrderingEvalModelChoice | undefined;
+  simulator?: AiOrderingEvalModelChoice | undefined;
+};
+
+/**
+ * The simulator's port, plus what the assistant recorded beside the turns: the
+ * prompt preludes its model calls opened with.
+ */
+export type AiOrderingEvalAssistant = SimulatorAssistantPort & {
+  readPromptPreludes(): Promise<AiOrderingPromptPrelude[]>;
+};
+
 /**
  * Real requests per minute one simulated guest may make. The guard exists for
  * public guests; a simulated one is bounded by its turn budget instead.
@@ -96,6 +128,71 @@ export class AiOrderingEvalService {
   }
 
   /**
+   * The assistant's runtime and the simulated guest's model.
+   *
+   * Either side may name its own provider route and model; what is left out
+   * comes from the server's configuration. The assistant falls back to
+   * `AI_ORDERING_PROVIDER` / `AI_ORDERING_MODEL`; the guest to
+   * `AI_ORDERING_SIM_PROVIDER` / `AI_ORDERING_SIM_MODEL`, then to the
+   * assistant's. The guest always runs at temperature 0. The guest's own route
+   * is optional and read here only, so it is not part of the validated env.
+   */
+  public resolveModels(
+    request: AiOrderingEvalModelRequest = {},
+  ): AiOrderingEvalModels {
+    const assistant = request.assistant ?? {
+      provider: env.AI_ORDERING_PROVIDER ?? '',
+      model: env.AI_ORDERING_MODEL,
+    };
+    const assistantConnection = readAiOrderingProviderConnection(
+      assistant.provider,
+      env,
+    );
+    const runtime = resolveAiOrderingRuntime({
+      versionId: env.AI_ORDERING_VERSION_ID,
+      provider: assistant.provider,
+      apiKey: assistantConnection?.apiKey,
+      baseUrl: assistantConnection?.baseUrl,
+      region: assistantConnection?.region,
+      modelName: assistant.model,
+    });
+
+    if (!runtime || !assistant.model) {
+      throw new BadRequestError(
+        `The assistant has no configured route for ${assistant.provider || '(no provider)'}/${assistant.model || '(no model)'}`,
+        ERROR_CODES.AI_ORDERING_EVAL_MODEL_UNAVAILABLE,
+      );
+    }
+
+    const simulator = request.simulator ?? {
+      provider: process.env.AI_ORDERING_SIM_PROVIDER || assistant.provider,
+      model: process.env.AI_ORDERING_SIM_MODEL || assistant.model,
+    };
+    const provider = resolveAiOrderingProvider(simulator.provider);
+    const connection = provider?.adapter.readConnection(env);
+
+    if (!provider || !connection || !simulator.model) {
+      throw new BadRequestError(
+        `The simulated guest has no configured route for ${simulator.provider || '(no provider)'}/${simulator.model || '(no model)'}`,
+        ERROR_CODES.AI_ORDERING_EVAL_MODEL_UNAVAILABLE,
+      );
+    }
+
+    return {
+      runtime,
+      simulatorModel: provider.adapter.createTextModel({
+        ...connection,
+        model: simulator.model,
+        temperature: 0,
+      }),
+      choices: {
+        assistant: { provider: runtime.provider, model: runtime.modelName },
+        simulator: { provider: provider.id, model: simulator.model },
+      },
+    };
+  }
+
+  /**
    * The simulator's assistant port on top of the real AI ordering service,
    * for one conversation.
    *
@@ -110,7 +207,7 @@ export class AiOrderingEvalService {
    */
   public createSimulatorAssistant(
     input: AiOrderingSimulatorAssistantInput,
-  ): SimulatorAssistantPort {
+  ): AiOrderingEvalAssistant {
     const newId = input.newId ?? ((prefix) => `${prefix}-${randomUUID()}`);
     const now = input.now ?? (() => new Date());
     const { store, menu } = input.snapshot;
@@ -143,9 +240,10 @@ export class AiOrderingEvalService {
       newItemId: () => newId('cart-item'),
     });
     const checkpointer = new MemorySaver();
+    const conversations = createMemoryAiOrderingRepository({ newId, now });
     // Shared by every run of this conversation; only the observer differs.
     const shared: Omit<AiOrderingServiceDeps, 'observeModelCalls'> = {
-      conversations: createMemoryAiOrderingRepository({ newId, now }),
+      conversations,
       findStore: async (storeId) => (storeId === store.id ? store : null),
       getPublicMenu: async () => menu,
       getGuestCart: cart.getGuestCart,
@@ -231,6 +329,11 @@ export class AiOrderingEvalService {
         const calls = lastRunCalls;
         lastRunCalls = [];
         return calls;
+      },
+
+      async readPromptPreludes() {
+        const conversation = await conversations.findByParticipant(claims);
+        return conversation?.promptPreludes ?? [];
       },
     };
   }

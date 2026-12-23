@@ -344,7 +344,7 @@ export function toAiOrderingConversationSummaryDto(
  * The stored preludes that fit their declared shape. `Mixed` in Mongo, so one
  * that does not fit is left out rather than passed through.
  */
-function toAiOrderingPromptPreludeDtos(
+export function toAiOrderingPromptPreludeDtos(
   value: unknown,
 ): AiOrderingPromptPreludeDto[] {
   if (!Array.isArray(value)) {
