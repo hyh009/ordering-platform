@@ -1,9 +1,6 @@
 /**
  * Checks a line's option selections against the product's modifiers and
  * snapshots what was chosen.
- *
- * Pure and typed on the shape both menus share, so the guest cart (stored
- * modifiers) and the evaluation cart (the public menu) enforce one rule set.
  */
 
 import { ERROR_CODES } from '@src/utils/errorCode';
@@ -12,10 +9,7 @@ import { BadRequestError } from '@src/utils/errors';
 import type { CartItemInput } from '@repo/shared';
 import type { SelectedModifierOptionSnapshot } from '@src/models/cart/model';
 
-/**
- * A modifier as either menu holds it. `isActive` is absent on the public menu,
- * which lists active options only.
- */
+/** The parts of a stored product modifier the selection check reads. */
 export type SelectableModifier = {
   id: string;
   name: SelectedModifierOptionSnapshot['modifierName'];
@@ -26,7 +20,7 @@ export type SelectableModifier = {
     name: SelectedModifierOptionSnapshot['optionName'];
     priceAdjustment: number;
     isSoldOut: boolean;
-    isActive?: boolean;
+    isActive: boolean;
   }[];
 };
 
@@ -61,7 +55,7 @@ export function buildSelectedOptionSnapshots(
     const option = modifier.options.find(
       (candidate) => candidate.id === selection.optionId,
     );
-    if (!option || option.isActive === false) {
+    if (!option || !option.isActive) {
       throw invalidSelection('Unknown modifier option', {
         modifierId: selection.modifierId,
         optionId: selection.optionId,

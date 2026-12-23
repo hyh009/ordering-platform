@@ -53,3 +53,5 @@ export type CartRepository = {
 };
 
 export const cartRepository: CartRepository = cartMongoRepository;
+
+export { createMemoryCartRepository } from '@src/repositories/cart/memory.repository';

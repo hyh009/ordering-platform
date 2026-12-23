@@ -56,3 +56,5 @@ export type ProductRepository = {
 };
 
 export const productRepository: ProductRepository = productMongoRepository;
+
+export { createMemoryProductRepository } from '@src/repositories/product/memory.repository';
