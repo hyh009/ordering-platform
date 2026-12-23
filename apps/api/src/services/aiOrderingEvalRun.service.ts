@@ -27,17 +27,25 @@ import type {
   ListAiOrderingEvalRunsQuery,
   StartAiOrderingEvalRunRequest,
 } from '@repo/shared';
+import type { AiOrderingPromptPrelude } from '@src/models/aiOrdering/model';
 import type {
   AiOrderingEvalConversationSummary,
   AiOrderingEvalRunEntity,
   AiOrderingEvalStatusCounts,
+  AiOrderingEvalTraceRun,
 } from '@src/models/aiOrderingEval/model';
-import type { SimulatorGoal } from '@src/modules/aiOrdering/evaluation/simulator';
 import type {
+  SimulatorConversationRecord,
+  SimulatorGoal,
+} from '@src/modules/aiOrdering/evaluation/simulator';
+import type {
+  AiOrderingEvalConversationPartial,
   AiOrderingEvalConversationRepository,
+  FinishAiOrderingEvalConversationInput,
   AiOrderingEvalRunRepository,
 } from '@src/repositories/aiOrderingEval/repository';
 import type {
+  AiOrderingEvalAssistant,
   AiOrderingEvalModelRequest,
   AiOrderingEvalModels,
   AiOrderingEvalService,
@@ -64,6 +72,12 @@ type LaunchInput = {
   rerunOfRunId?: string;
   createdByUserId: string;
 };
+
+/** What a runner record leaves in storage, apart from status and end time. */
+type StoredConversationRecord = Omit<
+  FinishAiOrderingEvalConversationInput,
+  'status' | 'finishedAt'
+>;
 
 /** A run that can still change: started or about to. */
 const ACTIVE_STATUSES = ['pending', 'running'] as const;
@@ -405,9 +419,14 @@ export class AiOrderingEvalRunService {
     // is kept and fails the conversation once the runner returns.
     let writes = Promise.resolve();
     let writeError: unknown;
+    // What the runner returned, kept for the failure path: a conversation that
+    // fails after the runner returned still has its record to store.
+    let assistant: AiOrderingEvalAssistant | undefined;
+    let record: SimulatorConversationRecord | undefined;
+    let preludesStored = false;
 
     try {
-      const assistant = this.deps.evaluation.createSimulatorAssistant({
+      assistant = this.deps.evaluation.createSimulatorAssistant({
         snapshot,
         runtime: models.runtime,
         locale: conversation.goal.locale,
@@ -415,7 +434,7 @@ export class AiOrderingEvalRunService {
       const { assistant: assistantChoice, simulator: simulatorChoice } =
         models.choices;
 
-      const record = await this.deps.runConversation({
+      record = await this.deps.runConversation({
         goal: conversation.goal,
         simulatorModel: models.simulatorModel,
         assistant,
@@ -445,24 +464,18 @@ export class AiOrderingEvalRunService {
         throw writeError;
       }
 
-      const preludes = await assistant.readPromptPreludes();
-      await this.deps.runs.addPromptPreludes(run.id, preludes);
+      // The runner caught a defect of its own: the record is kept, and the
+      // conversation fails like any other that went wrong.
+      if (record.stopReason === 'error') {
+        throw new Error(record.stopDetail ?? 'The simulator runner failed');
+      }
+
+      preludesStored = true;
+      const preludes = await this.storePreludes(run, assistant);
 
       await conversations.finish(conversation.id, {
         status: record.stopReason === 'cancelled' ? 'cancelled' : 'finished',
-        models: record.models,
-        brief: record.brief,
-        turns: record.turns,
-        invalidOutputs: record.invalidOutputs,
-        assistantRuns: record.assistantRuns,
-        stopReason: record.stopReason,
-        ...(record.stopDetail !== undefined
-          ? { stopDetail: record.stopDetail }
-          : {}),
-        finalOwnCart: record.finalOwnCart,
-        ...(record.trace
-          ? { trace: compactAiOrderingEvalTrace(record.trace, preludes) }
-          : {}),
+        ...this.toStored(run, conversation, record, preludes),
         finishedAt: this.deps.now(),
       });
     } catch (error) {
@@ -471,12 +484,94 @@ export class AiOrderingEvalRunService {
         { err: error, runId: run.id, conversationId: conversation.id },
         'AI ordering eval conversation failed',
       );
-      await conversations.fail(
-        conversation.id,
-        errorText(error),
-        this.deps.now(),
-      );
+
+      // Keep what was collected. A prelude that cannot be stored must not hide
+      // the error that failed the conversation.
+      // When the failed write was the preludes themselves, or finish() after
+      // them, they are not read and written a second time. The partial trace
+      // is then compacted against none: storing its full text is intended,
+      // since it leaves no pointer to a prompt the run does not hold, and the
+      // bloat warning deliberately stays silent (no preludes to match).
+      const preludes = assistant && !preludesStored
+        ? await this.storePreludes(run, assistant).catch(
+            (preludeError: unknown) => {
+              logger.error(
+                {
+                  err: preludeError,
+                  runId: run.id,
+                  conversationId: conversation.id,
+                },
+                'AI ordering eval prompt preludes could not be stored',
+              );
+              return [];
+            },
+          )
+        : [];
+      const partial: AiOrderingEvalConversationPartial = record
+        ? this.toStored(run, conversation, record, preludes)
+        : { stopReason: 'error', stopDetail: errorText(error) };
+
+      await conversations
+        .fail(conversation.id, errorText(error), this.deps.now(), partial)
+        .catch((failError: unknown) => {
+          logger.error(
+            { err: failError, runId: run.id, conversationId: conversation.id },
+            'AI ordering eval conversation could not be marked failed',
+          );
+        });
     }
+  }
+
+  /** Stores the run's prompt preludes; they are what a stored trace points at. */
+  private async storePreludes(
+    run: AiOrderingEvalRunEntity,
+    assistant: AiOrderingEvalAssistant,
+  ): Promise<AiOrderingPromptPrelude[]> {
+    const preludes = await assistant.readPromptPreludes();
+    await this.deps.runs.addPromptPreludes(run.id, preludes);
+    return preludes;
+  }
+
+  /** A runner record as stored, its trace compacted against the preludes. */
+  private toStored(
+    run: AiOrderingEvalRunEntity,
+    conversation: AiOrderingEvalConversationSummary,
+    record: SimulatorConversationRecord,
+    preludes: AiOrderingPromptPrelude[],
+  ): StoredConversationRecord {
+    let trace: AiOrderingEvalTraceRun[] | undefined;
+
+    if (record.trace) {
+      const compacted = compactAiOrderingEvalTrace(record.trace, preludes);
+      trace = compacted.trace;
+
+      // A prompt format that no longer matches a prelude's text compacts
+      // nothing, and every stored call silently carries the whole prompt.
+      if (
+        preludes.length > 0 &&
+        compacted.calls > 0 &&
+        compacted.replaced === 0
+      ) {
+        logger.warn(
+          { runId: run.id, conversationId: conversation.id },
+          'AI ordering eval trace compacted no messages against the prompt preludes',
+        );
+      }
+    }
+
+    return {
+      models: record.models,
+      brief: record.brief,
+      turns: record.turns,
+      invalidOutputs: record.invalidOutputs,
+      assistantRuns: record.assistantRuns,
+      stopReason: record.stopReason,
+      ...(record.stopDetail !== undefined
+        ? { stopDetail: record.stopDetail }
+        : {}),
+      finalOwnCart: record.finalOwnCart,
+      ...(trace ? { trace } : {}),
+    };
   }
 }
 

@@ -297,10 +297,17 @@ export const aiOrderingEvalConversationMongoRepository: AiOrderingEvalConversati
       );
     },
 
-    async fail(conversationId, error, finishedAt) {
+    async fail(conversationId, error, finishedAt, partial = {}) {
       await AiOrderingEvalConversationMongoModel.updateOne(
         { id: conversationId, status: 'running' },
-        { $set: { status: 'failed', error, finishedAt } },
+        {
+          $set: {
+            ...pick<object>(partial, Object.keys(partial)),
+            status: 'failed',
+            error,
+            finishedAt,
+          },
+        },
       );
     },
 

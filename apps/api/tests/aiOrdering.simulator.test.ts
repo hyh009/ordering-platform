@@ -480,6 +480,56 @@ describe('AI ordering user simulator', () => {
       expect(guest.calls()).toBe(2);
     });
 
+    it('keeps the record when something outside an assistant call throws', async () => {
+      const assistant = fakeAssistant([message('好的')]);
+      let reads = 0;
+      assistant.takeTrace = () => {
+        reads += 1;
+
+        if (reads === 2) {
+          throw new Error('trace read exploded');
+        }
+
+        return [];
+      };
+
+      const record = await run(
+        goal(),
+        scriptedGuest(['一碗白飯', '再一碗']),
+        assistant,
+      );
+
+      expect(record.stopReason).toBe('error');
+      expect(record.stopDetail).toBe('trace read exploded');
+      expect(record.turns.length).toBeGreaterThanOrEqual(1);
+      expect(record.finalOwnCart).toEqual(expect.any(Array));
+    });
+
+    it('records such a throw as cancelled when the signal is aborted', async () => {
+      const controller = new AbortController();
+      const assistant = fakeAssistant([message('好的')]);
+      let reads = 0;
+      assistant.takeTrace = () => {
+        reads += 1;
+
+        if (reads === 2) {
+          controller.abort();
+          throw new Error('trace read exploded');
+        }
+
+        return [];
+      };
+
+      const record = await run(
+        goal(),
+        scriptedGuest(['一碗白飯', '再一碗']),
+        assistant,
+        { signal: controller.signal },
+      );
+
+      expect(record.stopReason).toBe('cancelled');
+    });
+
     it('stops as cancelled when aborted during a call', async () => {
       const controller = new AbortController();
       setTimeout(() => controller.abort(), 20);

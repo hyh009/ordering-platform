@@ -175,6 +175,11 @@ async function main(): Promise<void> {
     console.log(
       `${goal.id}: ${record.stopReason}${record.stopDetail ? ` (${record.stopDetail})` : ''}, ${String(record.assistantRuns)} assistant run(s)`,
     );
+
+    // A runner defect comes back as a record, not a throw: still a failure.
+    if (record.stopReason === 'error') {
+      process.exitCode = 1;
+    }
   }
 
   console.log(`Records written to ${out}`);
