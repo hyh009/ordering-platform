@@ -33,7 +33,523 @@ router.use(requireAuth, requireSuperAdmin());
 
 /**
  * @openapi
- * /api/v1/admin/ai-ordering/eval-runs:
+ * components:
+ *   schemas:
+ *     AiOrderingEvalModelChoice:
+ *       type: object
+ *       required: [provider, model]
+ *       properties:
+ *         provider:
+ *           type: string
+ *           example: gemini
+ *         model:
+ *           type: string
+ *     AiOrderingEvalStatus:
+ *       type: string
+ *       enum: [pending, running, finished, cancelled, interrupted, failed]
+ *     AiOrderingEvalRunSummary:
+ *       type: object
+ *       required: [id, organizationId, storeId, status, versionId, models, goalCount, counts, createdByUserId, createdAt, updatedAt]
+ *       properties:
+ *         id:
+ *           type: string
+ *           example: eval-run-123
+ *         organizationId:
+ *           type: string
+ *         storeId:
+ *           type: string
+ *         status:
+ *           $ref: '#/components/schemas/AiOrderingEvalStatus'
+ *         versionId:
+ *           type: string
+ *           description: The prompt version the assistant ran.
+ *         models:
+ *           type: object
+ *           required: [assistant, simulator]
+ *           properties:
+ *             assistant:
+ *               $ref: '#/components/schemas/AiOrderingEvalModelChoice'
+ *             simulator:
+ *               $ref: '#/components/schemas/AiOrderingEvalModelChoice'
+ *         turnBudget:
+ *           type: integer
+ *         goalCount:
+ *           type: integer
+ *         counts:
+ *           type: object
+ *           description: The run's conversations by status.
+ *           required: [pending, running, finished, cancelled, interrupted, failed]
+ *           properties:
+ *             pending:
+ *               type: integer
+ *             running:
+ *               type: integer
+ *             finished:
+ *               type: integer
+ *             cancelled:
+ *               type: integer
+ *             interrupted:
+ *               type: integer
+ *             failed:
+ *               type: integer
+ *         rerunOfRunId:
+ *           type: string
+ *         createdByUserId:
+ *           type: string
+ *         error:
+ *           type: string
+ *           description: Why the run itself failed.
+ *         startedAt:
+ *           type: string
+ *           format: date-time
+ *         finishedAt:
+ *           type: string
+ *           format: date-time
+ *         createdAt:
+ *           type: string
+ *           format: date-time
+ *         updatedAt:
+ *           type: string
+ *           format: date-time
+ *     AiOrderingEvalGoal:
+ *       type: object
+ *       required: [id, source, seed, locale, rules, knobs, endType, steps]
+ *       properties:
+ *         id:
+ *           type: string
+ *         source:
+ *           type: string
+ *           enum: [pinned, sampled]
+ *         seed:
+ *           type: integer
+ *         locale:
+ *           type: string
+ *           enum: [en, zh-TW]
+ *         rules:
+ *           type: array
+ *           items:
+ *             type: string
+ *         knobs:
+ *           type: object
+ *           required: [delivery, naming, tone, options]
+ *           properties:
+ *             delivery:
+ *               type: string
+ *               enum: [all_at_once, one_by_one]
+ *             naming:
+ *               type: string
+ *               enum: [exact, casual]
+ *             tone:
+ *               type: string
+ *               enum: [polite, brief, chatty]
+ *             options:
+ *               type: string
+ *               enum: [say_all, wait_to_be_asked]
+ *         endType:
+ *           type: string
+ *           enum: [complete, abandon, question, sold_out]
+ *         steps:
+ *           type: array
+ *           items:
+ *             type: object
+ *             required: [text, kind]
+ *             properties:
+ *               text:
+ *                 type: string
+ *               kind:
+ *                 type: string
+ *                 enum: [order, landmine, question, end]
+ *               expectedCart:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [productId, quantity]
+ *                   properties:
+ *                     productId:
+ *                       type: string
+ *                     quantity:
+ *                       type: integer
+ *                     optionIds:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *         answers:
+ *           type: array
+ *           items:
+ *             type: object
+ *             required: [productId, modifierId, optionIds]
+ *             properties:
+ *               productId:
+ *                 type: string
+ *               modifierId:
+ *                 type: string
+ *               optionIds:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *         maxTurns:
+ *           type: integer
+ *     AiOrderingEvalMenu:
+ *       description: The public menu as read when the run started.
+ *       allOf:
+ *         - $ref: '#/components/schemas/PublicMenu'
+ *         - type: object
+ *           required: [tags]
+ *           properties:
+ *             tags:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 required: [id, name]
+ *                 properties:
+ *                   id:
+ *                     type: string
+ *                   name:
+ *                     $ref: '#/components/schemas/LocalizedString'
+ *                   color:
+ *                     type: string
+ *             groups:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 properties:
+ *                   category:
+ *                     type: object
+ *                     nullable: true
+ *                     properties:
+ *                       availabilityRules:
+ *                         type: array
+ *                         items:
+ *                           $ref: '#/components/schemas/AvailabilityRule'
+ *                   products:
+ *                     type: array
+ *                     items:
+ *                       type: object
+ *                       properties:
+ *                         tagIds:
+ *                           type: array
+ *                           items:
+ *                             type: string
+ *     AiOrderingEvalConversationSummary:
+ *       type: object
+ *       required: [id, runId, index, goalId, locale, status, assistantRuns, turnCount]
+ *       properties:
+ *         id:
+ *           type: string
+ *           example: eval-conversation-123
+ *         runId:
+ *           type: string
+ *         index:
+ *           type: integer
+ *           description: The goal's position in the run, from 0.
+ *         goalId:
+ *           type: string
+ *         locale:
+ *           type: string
+ *           enum: [en, zh-TW]
+ *         status:
+ *           $ref: '#/components/schemas/AiOrderingEvalStatus'
+ *         stopReason:
+ *           type: string
+ *           enum: [done, budget_exceeded, stalled, sim_format_error, simulator_error, assistant_error, timeout, cancelled, error]
+ *         stopDetail:
+ *           type: string
+ *         assistantRuns:
+ *           type: integer
+ *         turnCount:
+ *           type: integer
+ *         error:
+ *           type: string
+ *         startedAt:
+ *           type: string
+ *           format: date-time
+ *         finishedAt:
+ *           type: string
+ *           format: date-time
+ *     AiOrderingEvalCartLine:
+ *       type: object
+ *       required: [itemId, productId, quantity, optionIds]
+ *       properties:
+ *         itemId:
+ *           type: string
+ *         productId:
+ *           type: string
+ *         quantity:
+ *           type: integer
+ *         optionIds:
+ *           type: array
+ *           items:
+ *             type: string
+ *     AiOrderingEvalTurnEvent:
+ *       oneOf:
+ *         - type: object
+ *           required: [type, raw, reply, attempts, durationMs]
+ *           properties:
+ *             type:
+ *               type: string
+ *               enum: [simulator]
+ *             raw:
+ *               type: string
+ *             reply:
+ *               type: object
+ *               required: [message, leaves]
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                 leaves:
+ *                   type: boolean
+ *             attempts:
+ *               type: integer
+ *             durationMs:
+ *               type: number
+ *         - type: object
+ *           required: [type, message, response, durationMs]
+ *           properties:
+ *             type:
+ *               type: string
+ *               enum: [assistant]
+ *             message:
+ *               type: string
+ *             answer:
+ *               type: object
+ *               required: [promptId, optionId]
+ *               properties:
+ *                 promptId:
+ *                   type: string
+ *                 optionId:
+ *                   type: string
+ *             response:
+ *               $ref: '#/components/schemas/AiOrderingResponse'
+ *             durationMs:
+ *               type: number
+ *         - type: object
+ *           required: [type, proposalId, decision, durationMs]
+ *           properties:
+ *             type:
+ *               type: string
+ *               enum: [decision]
+ *             proposalId:
+ *               type: string
+ *             decision:
+ *               type: string
+ *               enum: [accept, reject]
+ *             reason:
+ *               type: string
+ *             reply:
+ *               type: string
+ *             durationMs:
+ *               type: number
+ *         - type: object
+ *           required: [type, kind, detail]
+ *           properties:
+ *             type:
+ *               type: string
+ *               enum: [guard]
+ *             kind:
+ *               type: string
+ *               enum: [end_after_answer]
+ *             detail:
+ *               type: string
+ *     AiOrderingEvalTraceMessage:
+ *       type: object
+ *       required: [role]
+ *       properties:
+ *         role:
+ *           type: string
+ *           example: system
+ *         content:
+ *           type: string
+ *           description: Absent when `prelude` stands in for the text.
+ *         prelude:
+ *           type: object
+ *           required: [hash, part]
+ *           properties:
+ *             hash:
+ *               type: string
+ *             part:
+ *               type: string
+ *               enum: [core_instructions, store_data]
+ *         toolCalls:
+ *           type: array
+ *           items:
+ *             type: object
+ *             required: [name]
+ *             properties:
+ *               name:
+ *                 type: string
+ *               args:
+ *                 description: The tool's arguments. The shape differs per tool.
+ *         toolCallId:
+ *           type: string
+ *     AiOrderingEvalConversationDetail:
+ *       allOf:
+ *         - $ref: '#/components/schemas/AiOrderingEvalConversationSummary'
+ *         - type: object
+ *           required: [goal, seed, models, turns, invalidOutputs, finalOwnCart]
+ *           properties:
+ *             goal:
+ *               $ref: '#/components/schemas/AiOrderingEvalGoal'
+ *             seed:
+ *               type: integer
+ *             models:
+ *               type: object
+ *               description: Each as `provider/model`. Empty until recorded.
+ *               properties:
+ *                 simulator:
+ *                   type: string
+ *                 assistant:
+ *                   type: string
+ *             brief:
+ *               type: string
+ *               description: The brief the guest model was given.
+ *             turns:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 required: [turnNumber, events, cartAfter]
+ *                 properties:
+ *                   turnNumber:
+ *                     type: integer
+ *                   events:
+ *                     type: array
+ *                     items:
+ *                       $ref: '#/components/schemas/AiOrderingEvalTurnEvent'
+ *                   cartAfter:
+ *                     type: array
+ *                     items:
+ *                       $ref: '#/components/schemas/AiOrderingEvalCartLine'
+ *             invalidOutputs:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 required: [turnNumber, attempt, raw, error]
+ *                 properties:
+ *                   turnNumber:
+ *                     type: integer
+ *                   attempt:
+ *                     type: integer
+ *                   raw:
+ *                     type: string
+ *                   error:
+ *                     type: string
+ *             finalOwnCart:
+ *               type: array
+ *               items:
+ *                 $ref: '#/components/schemas/AiOrderingEvalCartLine'
+ *             trace:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 required: [turnNumber, run, calls]
+ *                 properties:
+ *                   turnNumber:
+ *                     type: integer
+ *                   run:
+ *                     type: string
+ *                     enum: [send, decide]
+ *                   calls:
+ *                     type: array
+ *                     items:
+ *                       type: object
+ *                       required: [callNumber, toolNames, messages]
+ *                       properties:
+ *                         callNumber:
+ *                           type: integer
+ *                         toolNames:
+ *                           type: array
+ *                           items:
+ *                             type: string
+ *                         messages:
+ *                           type: array
+ *                           items:
+ *                             $ref: '#/components/schemas/AiOrderingEvalTraceMessage'
+ *                         output:
+ *                           $ref: '#/components/schemas/AiOrderingEvalTraceMessage'
+ *                         error:
+ *                           type: string
+ *     AiOrderingEvalRunSuccessResponse:
+ *       type: object
+ *       required: [status, data]
+ *       properties:
+ *         status:
+ *           type: string
+ *           enum: [success]
+ *         data:
+ *           type: object
+ *           required: [run]
+ *           properties:
+ *             run:
+ *               $ref: '#/components/schemas/AiOrderingEvalRunSummary'
+ *     AiOrderingEvalRunListSuccessResponse:
+ *       type: object
+ *       required: [status, data]
+ *       properties:
+ *         status:
+ *           type: string
+ *           enum: [success]
+ *         data:
+ *           type: object
+ *           required: [runs, total, page, pageSize]
+ *           properties:
+ *             runs:
+ *               type: array
+ *               items:
+ *                 $ref: '#/components/schemas/AiOrderingEvalRunSummary'
+ *             total:
+ *               type: integer
+ *             page:
+ *               type: integer
+ *             pageSize:
+ *               type: integer
+ *     AiOrderingEvalRunDetailSuccessResponse:
+ *       type: object
+ *       required: [status, data]
+ *       properties:
+ *         status:
+ *           type: string
+ *           enum: [success]
+ *         data:
+ *           type: object
+ *           required: [run]
+ *           properties:
+ *             run:
+ *               allOf:
+ *                 - $ref: '#/components/schemas/AiOrderingEvalRunSummary'
+ *                 - type: object
+ *                   required: [goals, menu, promptPreludes, conversations]
+ *                   properties:
+ *                     goals:
+ *                       type: array
+ *                       items:
+ *                         $ref: '#/components/schemas/AiOrderingEvalGoal'
+ *                     menu:
+ *                       $ref: '#/components/schemas/AiOrderingEvalMenu'
+ *                     promptPreludes:
+ *                       type: array
+ *                       items:
+ *                         $ref: '#/components/schemas/AiOrderingPromptPrelude'
+ *                     conversations:
+ *                       type: array
+ *                       items:
+ *                         $ref: '#/components/schemas/AiOrderingEvalConversationSummary'
+ *     AiOrderingEvalConversationSuccessResponse:
+ *       type: object
+ *       required: [status, data]
+ *       properties:
+ *         status:
+ *           type: string
+ *           enum: [success]
+ *         data:
+ *           type: object
+ *           required: [conversation]
+ *           properties:
+ *             conversation:
+ *               $ref: '#/components/schemas/AiOrderingEvalConversationDetail'
+ */
+
+/**
+ * @openapi
+ * /v1/admin/ai-ordering/eval-runs:
  *   post:
  *     tags:
  *       - Admin / AI Ordering
@@ -85,15 +601,60 @@ router.use(requireAuth, requireSuperAdmin());
  *     responses:
  *       202:
  *         description: The run, accepted and pending
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AiOrderingEvalRunSuccessResponse'
  *       400:
  *         description: >-
- *           `VALIDATION_ERROR` for invalid goals, or
+ *           `VALIDATION_ERROR` for an invalid body, or
  *           `AI_ORDERING_EVAL_MODEL_UNAVAILABLE` for a model with no configured
  *           route
+ *         content:
+ *           application/json:
+ *             schema:
+ *               anyOf:
+ *                 - $ref: '#/components/schemas/ValidationErrorResponse'
+ *                 - $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: goals
+ *                       message: "Too small: expected array to have >=1 items"
+ *               assistantModelUnavailable:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: AI_ORDERING_EVAL_MODEL_UNAVAILABLE
+ *                   message: The assistant has no configured route for gemini/gemini-model
+ *               simulatorModelUnavailable:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: AI_ORDERING_EVAL_MODEL_UNAVAILABLE
+ *                   message: The simulated guest has no configured route for gemini/gemini-model
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
  *       403:
- *         description: Not a platform super admin
+ *         $ref: '#/components/responses/AdminForbidden'
  *       404:
- *         description: "`STORE_NOT_FOUND`"
+ *         description: "`STORE_NOT_FOUND`: no such store, or the store is not active"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               storeNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: STORE_NOT_FOUND
+ *                   message: Store not found
  */
 router.post<
   Record<string, never>,
@@ -107,7 +668,7 @@ router.post<
 
 /**
  * @openapi
- * /api/v1/admin/ai-ordering/eval-runs:
+ * /v1/admin/ai-ordering/eval-runs:
  *   get:
  *     tags:
  *       - Admin / AI Ordering
@@ -134,8 +695,30 @@ router.post<
  *     responses:
  *       200:
  *         description: A page of runs
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AiOrderingEvalRunListSuccessResponse'
+ *       400:
+ *         description: "`VALIDATION_ERROR`: invalid `page` or `pageSize`"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: pageSize
+ *                       message: "Too big: expected number to be <=100"
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
  *       403:
- *         description: Not a platform super admin
+ *         $ref: '#/components/responses/AdminForbidden'
  */
 router.get<Record<string, never>, ListAiOrderingEvalRunsSuccessResponse>(
   '/',
@@ -149,7 +732,7 @@ router.get<Record<string, never>, ListAiOrderingEvalRunsSuccessResponse>(
 
 /**
  * @openapi
- * /api/v1/admin/ai-ordering/eval-runs/{runId}:
+ * /v1/admin/ai-ordering/eval-runs/{runId}:
  *   get:
  *     tags:
  *       - Admin / AI Ordering
@@ -169,10 +752,43 @@ router.get<Record<string, never>, ListAiOrderingEvalRunsSuccessResponse>(
  *     responses:
  *       200:
  *         description: The run
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AiOrderingEvalRunDetailSuccessResponse'
+ *       400:
+ *         description: "`VALIDATION_ERROR`: invalid `runId`"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: runId
+ *                       message: "Too big: expected string to have <=120 characters"
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
  *       403:
- *         description: Not a platform super admin
+ *         $ref: '#/components/responses/AdminForbidden'
  *       404:
  *         description: "`AI_ORDERING_EVAL_RUN_NOT_FOUND`"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               runNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_RUN_NOT_FOUND
+ *                   message: Eval run not found
  */
 router.get<AiOrderingEvalRunParams, GetAiOrderingEvalRunSuccessResponse>(
   '/:runId',
@@ -186,7 +802,7 @@ router.get<AiOrderingEvalRunParams, GetAiOrderingEvalRunSuccessResponse>(
 
 /**
  * @openapi
- * /api/v1/admin/ai-ordering/eval-runs/{runId}/cancel:
+ * /v1/admin/ai-ordering/eval-runs/{runId}/cancel:
  *   post:
  *     tags:
  *       - Admin / AI Ordering
@@ -205,12 +821,56 @@ router.get<AiOrderingEvalRunParams, GetAiOrderingEvalRunSuccessResponse>(
  *     responses:
  *       200:
  *         description: The cancelled run
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AiOrderingEvalRunSuccessResponse'
+ *       400:
+ *         description: "`VALIDATION_ERROR`: invalid `runId`"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: runId
+ *                       message: "Too big: expected string to have <=120 characters"
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
  *       403:
- *         description: Not a platform super admin
+ *         $ref: '#/components/responses/AdminForbidden'
  *       404:
  *         description: "`AI_ORDERING_EVAL_RUN_NOT_FOUND`"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               runNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_RUN_NOT_FOUND
+ *                   message: Eval run not found
  *       409:
  *         description: "`AI_ORDERING_EVAL_RUN_NOT_ACTIVE`: the run has already stopped"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               runNotActive:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 409
+ *                   code: AI_ORDERING_EVAL_RUN_NOT_ACTIVE
+ *                   message: The eval run has already stopped
  */
 router.post<AiOrderingEvalRunParams, CancelAiOrderingEvalRunSuccessResponse>(
   '/:runId/cancel',
@@ -224,7 +884,7 @@ router.post<AiOrderingEvalRunParams, CancelAiOrderingEvalRunSuccessResponse>(
 
 /**
  * @openapi
- * /api/v1/admin/ai-ordering/eval-runs/{runId}/rerun:
+ * /v1/admin/ai-ordering/eval-runs/{runId}/rerun:
  *   post:
  *     tags:
  *       - Admin / AI Ordering
@@ -244,12 +904,68 @@ router.post<AiOrderingEvalRunParams, CancelAiOrderingEvalRunSuccessResponse>(
  *     responses:
  *       202:
  *         description: The new run, accepted and pending
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AiOrderingEvalRunSuccessResponse'
  *       400:
- *         description: "`AI_ORDERING_EVAL_MODEL_UNAVAILABLE`"
+ *         description: >-
+ *           `VALIDATION_ERROR` for an invalid `runId`, or
+ *           `AI_ORDERING_EVAL_MODEL_UNAVAILABLE` when a model of the old run has
+ *           no configured route now
+ *         content:
+ *           application/json:
+ *             schema:
+ *               anyOf:
+ *                 - $ref: '#/components/schemas/ValidationErrorResponse'
+ *                 - $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: runId
+ *                       message: "Too big: expected string to have <=120 characters"
+ *               assistantModelUnavailable:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: AI_ORDERING_EVAL_MODEL_UNAVAILABLE
+ *                   message: The assistant has no configured route for gemini/gemini-model
+ *               simulatorModelUnavailable:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: AI_ORDERING_EVAL_MODEL_UNAVAILABLE
+ *                   message: The simulated guest has no configured route for gemini/gemini-model
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
  *       403:
- *         description: Not a platform super admin
+ *         $ref: '#/components/responses/AdminForbidden'
  *       404:
- *         description: "`AI_ORDERING_EVAL_RUN_NOT_FOUND`, or `STORE_NOT_FOUND` when its store is gone"
+ *         description: >-
+ *           `AI_ORDERING_EVAL_RUN_NOT_FOUND`, or `STORE_NOT_FOUND` when its
+ *           store is gone or no longer active
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               runNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_RUN_NOT_FOUND
+ *                   message: Eval run not found
+ *               storeNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: STORE_NOT_FOUND
+ *                   message: Store not found
  */
 router.post<AiOrderingEvalRunParams, StartAiOrderingEvalRunSuccessResponse>(
   '/:runId/rerun',
@@ -266,7 +982,7 @@ router.post<AiOrderingEvalRunParams, StartAiOrderingEvalRunSuccessResponse>(
 
 /**
  * @openapi
- * /api/v1/admin/ai-ordering/eval-runs/{runId}/conversations/{conversationId}:
+ * /v1/admin/ai-ordering/eval-runs/{runId}/conversations/{conversationId}:
  *   get:
  *     tags:
  *       - Admin / AI Ordering
@@ -293,10 +1009,43 @@ router.post<AiOrderingEvalRunParams, StartAiOrderingEvalRunSuccessResponse>(
  *     responses:
  *       200:
  *         description: The conversation
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AiOrderingEvalConversationSuccessResponse'
+ *       400:
+ *         description: "`VALIDATION_ERROR`: invalid path parameter"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: conversationId
+ *                       message: "Too big: expected string to have <=120 characters"
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
  *       403:
- *         description: Not a platform super admin
+ *         $ref: '#/components/responses/AdminForbidden'
  *       404:
- *         description: "`AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND`"
+ *         description: "`AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND`: no such conversation in this run"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               conversationNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND
+ *                   message: Eval conversation not found
  */
 router.get<
   AiOrderingEvalConversationParams,
