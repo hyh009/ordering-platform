@@ -18,17 +18,16 @@ import {
   AI_ORDERING_PRODUCT_FIXTURE,
   AI_ORDERING_STORE_FIXTURE,
 } from '../src/modules/aiOrdering/evaluation/fixture.js';
+import { createSimulatorCartEntity } from '../src/modules/aiOrdering/evaluation/simulator/cart.js';
 import { runSimulatedConversation } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
-import {
-  createSimulatorCartEntity,
-  createSimulatorMemoryCartRepository,
-} from '../src/modules/aiOrdering/evaluation/simulator/memoryCartRepository.js';
-import { createSimulatorMenuRepositories } from '../src/modules/aiOrdering/evaluation/simulator/memoryMenuRepositories.js';
 import { toGeminiToolSchema } from '../src/modules/aiOrdering/runtime/geminiSchema.js';
 import { AI_ORDERING_V1_2026_09_30 } from '../src/modules/aiOrdering/versions/index.js';
 import { aiOrderingMongoRepository } from '../src/repositories/aiOrdering/mongo.repository.js';
+import { createMemoryCartRepository } from '../src/repositories/cart/memory.repository.js';
 import { cartRepository } from '../src/repositories/cart/repository.js';
+import { createMemoryProductRepository } from '../src/repositories/product/memory.repository.js';
 import { productRepository } from '../src/repositories/product/repository.js';
+import { createMemoryProductModifierRepository } from '../src/repositories/productModifier/memory.repository.js';
 import { productModifierRepository } from '../src/repositories/productModifier/repository.js';
 import { createAiOrderingEvalService } from '../src/services/aiOrderingEval.service.js';
 import {
@@ -382,23 +381,25 @@ describe('the real cart rules on in-memory storage', () => {
     participantId,
   });
   const cart = () => {
-    const carts = createSimulatorMemoryCartRepository({
-      cart: createSimulatorCartEntity({
-        cartId: 'cart-1',
-        storeId: AI_ORDERING_STORE_FIXTURE.id,
-        organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
-        participantId: 'guest',
-        serviceFeeRate: 0.1,
-        now: () => NOW,
-      }),
+    const carts = createMemoryCartRepository({
+      carts: [
+        createSimulatorCartEntity({
+          cartId: 'cart-1',
+          storeId: AI_ORDERING_STORE_FIXTURE.id,
+          organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
+          participantId: 'guest',
+          serviceFeeRate: 0.1,
+          now: () => NOW,
+        }),
+      ],
       now: () => NOW,
     });
     const ops = createGuestCartItemOperations({
       carts,
-      ...createSimulatorMenuRepositories({
-        products: AI_ORDERING_PRODUCT_FIXTURE,
-        modifiers: AI_ORDERING_MODIFIER_FIXTURE,
-      }),
+      products: createMemoryProductRepository(AI_ORDERING_PRODUCT_FIXTURE),
+      modifiers: createMemoryProductModifierRepository(
+        AI_ORDERING_MODIFIER_FIXTURE,
+      ),
       now: () => NOW,
       newItemId: () => `cart-item-${++counter}`,
     });
@@ -524,15 +525,17 @@ describe('the real cart rules on in-memory storage', () => {
   });
 
   it('refuses a write made on a stale read, as Mongo does', async () => {
-    const repo = createSimulatorMemoryCartRepository({
-      cart: createSimulatorCartEntity({
-        cartId: 'cart-1',
-        storeId: AI_ORDERING_STORE_FIXTURE.id,
-        organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
-        participantId: 'guest',
-        serviceFeeRate: 0.1,
-        now: () => NOW,
-      }),
+    const repo = createMemoryCartRepository({
+      carts: [
+        createSimulatorCartEntity({
+          cartId: 'cart-1',
+          storeId: AI_ORDERING_STORE_FIXTURE.id,
+          organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
+          participantId: 'guest',
+          serviceFeeRate: 0.1,
+          now: () => NOW,
+        }),
+      ],
       now: () => NOW,
     });
     const first = await repo.findById('cart-1');
