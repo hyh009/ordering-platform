@@ -470,12 +470,16 @@ export async function runSimulatedConversation(
       `${budget * 3} simulator turns used`,
     );
   } catch (error) {
-    if (!(error instanceof SimulatorStop)) {
-      throw error;
+    // An unexpected throw is a defect, but the record so far is the evidence:
+    // return it with an `error` stop reason instead of losing it.
+    if (error instanceof SimulatorStop) {
+      stopReason = error.reason;
+      stopDetail = error.detail;
+    } else {
+      // An abort that throws outside an assistant call is still a cancel.
+      stopReason = options.signal?.aborted ? 'cancelled' : 'error';
+      stopDetail = errorMessage(error);
     }
-
-    stopReason = error.reason;
-    stopDetail = error.detail;
 
     if (turn && turn.events.length > 0) {
       finishTurn(turn);

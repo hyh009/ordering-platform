@@ -220,7 +220,9 @@ export type SimulatorStopReason =
   | 'simulator_error'
   | 'assistant_error'
   | 'timeout'
-  | 'cancelled';
+  | 'cancelled'
+  /** The runner itself threw: what was recorded up to then is kept. */
+  | 'error';
 
 export type SimulatorConversationRecord = {
   goal: SimulatorGoal;

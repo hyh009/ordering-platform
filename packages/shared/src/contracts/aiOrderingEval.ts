@@ -149,6 +149,8 @@ export const aiOrderingEvalStopReasons = [
   'assistant_error',
   'timeout',
   'cancelled',
+  /** The runner itself failed: a defect, not the assistant or the guest. */
+  'error',
 ] as const;
 
 export type AiOrderingEvalGoal = z.infer<typeof aiOrderingEvalGoalSchema>;

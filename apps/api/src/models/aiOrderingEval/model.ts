@@ -122,11 +122,16 @@ export type AiOrderingEvalConversationSummary = Omit<
  *
  * A message that matches no prelude keeps its text. Matching is on the exact
  * text, which is what was sent, so nothing a reader needs is lost.
+ *
+ * `replaced` counts the messages swapped for a pointer, so a caller can tell
+ * that a changed prompt format stopped matching: storage then grows silently.
  */
 export function compactAiOrderingEvalTrace(
   trace: SimulatorAssistantRunTrace[],
   preludes: AiOrderingPromptPrelude[],
-): AiOrderingEvalTraceRun[] {
+): { trace: AiOrderingEvalTraceRun[]; replaced: number; calls: number } {
+  let replaced = 0;
+  let calls = 0;
   const known = new Map<
     string,
     { hash: string; part: AiOrderingEvalPreludePart }
@@ -151,20 +156,27 @@ export function compactAiOrderingEvalTrace(
 
     const { content: _content, ...rest } = message;
     void _content;
+    replaced += 1;
     return { ...rest, prelude: { ...prelude } };
   };
 
-  return trace.map((run) => ({
+  const compacted = trace.map((run) => ({
     turnNumber: run.turnNumber,
     run: run.run,
-    calls: run.calls.map((call) => ({
-      callNumber: call.callNumber,
-      toolNames: [...call.toolNames],
-      messages: call.messages.map(compact),
-      ...(call.output ? { output: { ...call.output } } : {}),
-      ...(call.error !== undefined ? { error: call.error } : {}),
-    })),
+    calls: run.calls.map((call) => {
+      calls += 1;
+
+      return {
+        callNumber: call.callNumber,
+        toolNames: [...call.toolNames],
+        messages: call.messages.map(compact),
+        ...(call.output ? { output: { ...call.output } } : {}),
+        ...(call.error !== undefined ? { error: call.error } : {}),
+      };
+    }),
   }));
+
+  return { trace: compacted, replaced, calls };
 }
 
 /** A run's conversations by status. */

@@ -180,8 +180,14 @@ const mocks = vi.hoisted(() => {
         copy(input),
       );
     },
-    async fail(conversationId, error, finishedAt) {
-      Object.assign(conversations.find((c) => c.id === conversationId) ?? {}, {
+    async fail(conversationId, error, finishedAt, partial = {}) {
+      const found = conversations.find((c) => c.id === conversationId);
+
+      if (found?.status !== 'running') {
+        return;
+      }
+
+      Object.assign(found, copy(partial), {
         status: 'failed',
         error,
         finishedAt,
@@ -297,6 +303,58 @@ const riceProposal = () =>
       },
     ],
   });
+
+/**
+ * Makes the runner throw after its first assistant run: the real adapter's
+ * trace read fails the second time, which is outside any assistant call.
+ */
+function breakSecondTraceRead() {
+  const real = aiOrderingEvalService.createSimulatorAssistant.bind(
+    aiOrderingEvalService,
+  );
+
+  vi.spyOn(aiOrderingEvalService, 'createSimulatorAssistant').mockImplementation(
+    (input) => {
+      const assistant = real(input);
+      const takeTrace = assistant.takeTrace?.bind(assistant);
+      let reads = 0;
+
+      return {
+        ...assistant,
+        takeTrace: () => {
+          reads += 1;
+
+          if (reads === 2) {
+            throw new Error('trace read exploded');
+          }
+
+          return takeTrace?.() ?? [];
+        },
+      };
+    },
+  );
+}
+
+type StoredMessage = { content?: string };
+type StoredTrace = { calls: { messages: StoredMessage[] }[] }[];
+
+function allStoredMessages(trace: StoredTrace | undefined): StoredMessage[] {
+  return (trace ?? []).flatMap((run) =>
+    run.calls.flatMap((call) => call.messages),
+  );
+}
+
+function expectNoPreludeText(
+  trace: StoredTrace | undefined,
+  preludes: { coreInstructions: string; storeData: string }[],
+) {
+  for (const message of allStoredMessages(trace)) {
+    for (const prelude of preludes) {
+      expect(message.content ?? '').not.toContain(prelude.coreInstructions);
+      expect(message.content ?? '').not.toContain(prelude.storeData);
+    }
+  }
+}
 
 async function waitForRun(runId: string, status: string) {
   await vi.waitFor(
@@ -429,6 +487,79 @@ describe('admin AI ordering eval runs API', () => {
     expect(JSON.stringify(record.trace)).not.toContain(
       prelude.coreInstructions.slice(0, 200),
     );
+
+    // Through the real prompt assembly, everything that should be compacted
+    // was: no stored message carries a prelude's text, whole or inside a
+    // longer message. A prompt format that stops matching fails here.
+    expect(allStoredMessages(record.trace).length).toBeGreaterThan(0);
+    expectNoPreludeText(record.trace, detail.body.data.run.promptPreludes);
+  });
+
+  it('keeps what a failed conversation collected, and still stores the preludes', async () => {
+    useModels(
+      fakeRuntime([riceProposal(), new AIMessage('白飯加好了。')]),
+      scriptedGuest(['一碗白飯', leave()]).model,
+    );
+    breakSecondTraceRead();
+
+    const start = await request(app)
+      .post(BASE)
+      .set('Authorization', admin())
+      .send({ storeId: AI_ORDERING_STORE_FIXTURE.id, goals: [riceGoal()] });
+
+    await waitForRun(start.body.data.run.id, 'finished');
+
+    const run = mocks.runs()[0]!;
+    const [conversation] = mocks.conversations();
+    expect(conversation).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('trace read exploded'),
+      stopReason: 'error',
+      stopDetail: 'trace read exploded',
+      assistantRuns: 2,
+    });
+    expect(conversation?.turns.length).toBeGreaterThan(0);
+    // The proposal was not yet accepted when the runner threw: the cart as it
+    // stood is stored, not dropped.
+    expect(conversation?.finalOwnCart).toEqual([]);
+    expect(conversation?.models).toEqual({
+      simulator: 'gemini/guest-model',
+      assistant: 'gemini/test-model',
+    });
+    expect(conversation?.brief).toEqual(expect.any(String));
+
+    // The trace so far points at a prelude the run holds.
+    expect(run.promptPreludes).toHaveLength(1);
+    const [prelude] = run.promptPreludes;
+    expect(conversation?.trace?.[0]?.calls[0]?.messages[0]).toEqual({
+      role: 'human',
+      prelude: { hash: prelude?.hash, part: 'core_instructions' },
+    });
+    expectNoPreludeText(conversation?.trace, run.promptPreludes);
+  });
+
+  it('does not let a failed prelude write hide the conversation error', async () => {
+    useModels(
+      fakeRuntime([riceProposal(), new AIMessage('白飯加好了。')]),
+      scriptedGuest(['一碗白飯', leave()]).model,
+    );
+    breakSecondTraceRead();
+    vi.spyOn(mocks.runRepository, 'addPromptPreludes').mockRejectedValue(
+      new Error('prelude write exploded'),
+    );
+
+    const start = await request(app)
+      .post(BASE)
+      .set('Authorization', admin())
+      .send({ storeId: AI_ORDERING_STORE_FIXTURE.id, goals: [riceGoal()] });
+
+    await waitForRun(start.body.data.run.id, 'finished');
+
+    expect(mocks.conversations()[0]).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('trace read exploded'),
+      stopReason: 'error',
+    });
   });
 
   it('cancels a run: the running conversation stops, the rest never start', async () => {

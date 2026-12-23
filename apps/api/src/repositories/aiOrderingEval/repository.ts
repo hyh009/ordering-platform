@@ -72,6 +72,11 @@ export type FinishAiOrderingEvalConversationInput = Pick<
   | 'finishedAt'
 >;
 
+/** What a failed conversation kept from before it failed. */
+export type AiOrderingEvalConversationPartial = Partial<
+  Omit<FinishAiOrderingEvalConversationInput, 'status' | 'finishedAt'>
+>;
+
 export type AiOrderingEvalConversationRepository = {
   /** All `pending`, in one write. */
   createMany(input: CreateAiOrderingEvalConversationInput[]): Promise<void>;
@@ -93,7 +98,13 @@ export type AiOrderingEvalConversationRepository = {
     conversationId: string,
     input: FinishAiOrderingEvalConversationInput,
   ): Promise<void>;
-  fail(conversationId: string, error: string, finishedAt: Date): Promise<void>;
+  /** Only while the conversation is `running`; `partial` is what it collected. */
+  fail(
+    conversationId: string,
+    error: string,
+    finishedAt: Date,
+    partial?: AiOrderingEvalConversationPartial,
+  ): Promise<void>;
   /** Moves one run's conversations from one status to another. */
   setStatusByRun(input: {
     runIds: string[];
