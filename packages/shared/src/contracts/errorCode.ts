@@ -65,6 +65,15 @@ export const ERROR_CODES = {
   // an option that was not on the list, or a required choice left unanswered.
   // The card cannot produce this, so it means the request did not come from it.
   AI_ORDERING_PROPOSAL_CHOICE_INVALID: 'AI_ORDERING_PROPOSAL_CHOICE_INVALID',
+  AI_ORDERING_EVAL_RUN_NOT_FOUND: 'AI_ORDERING_EVAL_RUN_NOT_FOUND',
+  AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND:
+    'AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND',
+  // Cancelling a run that already stopped: it finished, failed, was cancelled,
+  // or was interrupted by a restart.
+  AI_ORDERING_EVAL_RUN_NOT_ACTIVE: 'AI_ORDERING_EVAL_RUN_NOT_ACTIVE',
+  // The named provider/model for the assistant or the simulated guest has no
+  // configured route on this server.
+  AI_ORDERING_EVAL_MODEL_UNAVAILABLE: 'AI_ORDERING_EVAL_MODEL_UNAVAILABLE',
   NETWORK_ERROR: 'NETWORK_ERROR',
   INVALID_API_RESPONSE: 'INVALID_API_RESPONSE',
 } as const;

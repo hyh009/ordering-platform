@@ -1,0 +1,554 @@
+/**
+ * The super admin eval-run API, end to end through the routes.
+ *
+ * The runs and conversations live in in-memory fakes of the eval repository.
+ * The assistant is the real AI ordering service on LangChain's fake chat
+ * model, through the real eval adapter; the simulated guest is a scripted text
+ * model. Nothing reaches a provider or Mongo.
+ */
+
+import { AIMessage } from '@langchain/core/messages';
+import { sign } from 'jsonwebtoken';
+import { fakeModel } from 'langchain';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { aiOrderingModelMessageFor } from './fixtures/aiOrdering.js';
+import { goal, leave, scriptedGuest } from './fixtures/aiOrderingSimulator.js';
+import { createApp } from '../src/app.js';
+import {
+  AI_ORDERING_MENU_FIXTURE,
+  AI_ORDERING_MODIFIER_FIXTURE,
+  AI_ORDERING_PRODUCT_FIXTURE,
+  AI_ORDERING_STORE_FIXTURE,
+} from '../src/modules/aiOrdering/evaluation/fixture.js';
+import { toGeminiToolSchema } from '../src/modules/aiOrdering/runtime/geminiSchema.js';
+import { AI_ORDERING_V1_2026_09_30 } from '../src/modules/aiOrdering/versions/index.js';
+import { aiOrderingEvalService } from '../src/services/aiOrderingEval.service.js';
+import { aiOrderingEvalRunService } from '../src/services/aiOrderingEvalRun.service.js';
+
+import type {
+  AiOrderingEvalConversationEntity,
+  AiOrderingEvalRunEntity,
+} from '../src/models/aiOrderingEval/model.js';
+import type { SimulatorGoal } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
+import type { AiOrderingRuntime } from '../src/modules/aiOrdering/index.js';
+import type { AiOrderingTextModel } from '../src/modules/aiOrdering/runtime/model.js';
+import type {
+  AiOrderingEvalConversationRepository,
+  AiOrderingEvalRunRepository,
+} from '../src/repositories/aiOrderingEval/repository.js';
+
+type TestUser = {
+  id: string;
+  isSuperAdmin: boolean;
+  status: 'active' | 'disabled';
+  tokenVersion: number;
+};
+
+const mocks = vi.hoisted(() => {
+  let users: TestUser[] = [];
+  let runs: AiOrderingEvalRunEntity[] = [];
+  let conversations: AiOrderingEvalConversationEntity[] = [];
+  const copy = <T>(value: T): T => structuredClone(value);
+  const at = () => new Date('2026-12-23T00:00:00.000Z');
+
+  const runRepository: AiOrderingEvalRunRepository = {
+    async create(input) {
+      const run = {
+        ...copy(input),
+        promptPreludes: [],
+        createdAt: at(),
+        updatedAt: at(),
+      };
+      runs.push(run);
+      return copy(run);
+    },
+    async findById(runId) {
+      const run = runs.find((candidate) => candidate.id === runId);
+      return run ? copy(run) : null;
+    },
+    async list({ skip, limit }) {
+      return copy([...runs].reverse().slice(skip, skip + limit));
+    },
+    async count() {
+      return runs.length;
+    },
+    async update(runId, update, whenStatus) {
+      const run = runs.find((candidate) => candidate.id === runId);
+
+      if (!run || !whenStatus.includes(run.status)) {
+        return null;
+      }
+
+      Object.assign(run, update);
+      return copy(run);
+    },
+    async addPromptPreludes(runId, preludes) {
+      const run = runs.find((candidate) => candidate.id === runId);
+
+      for (const prelude of preludes) {
+        if (run && !run.promptPreludes.some((p) => p.hash === prelude.hash)) {
+          run.promptPreludes.push(copy(prelude));
+        }
+      }
+    },
+    async interruptActive(now) {
+      const active = runs.filter(
+        (run) => run.status === 'pending' || run.status === 'running',
+      );
+
+      for (const run of active) {
+        run.status = 'interrupted';
+        run.finishedAt = now;
+      }
+
+      return active.map((run) => run.id);
+    },
+  };
+
+  const conversationRepository: AiOrderingEvalConversationRepository = {
+    async createMany(input) {
+      conversations.push(
+        ...input.map((conversation) => ({
+          ...copy(conversation),
+          status: 'pending' as const,
+          turns: [],
+          invalidOutputs: [],
+          assistantRuns: 0,
+          finalOwnCart: [],
+          createdAt: at(),
+          updatedAt: at(),
+        })),
+      );
+    },
+    async listByRun(runId) {
+      return conversations
+        .filter((conversation) => conversation.runId === runId)
+        .sort((a, b) => a.index - b.index)
+        .map(
+          ({
+            turns,
+            trace: _trace,
+            invalidOutputs: _invalid,
+            finalOwnCart: _cart,
+            brief: _brief,
+            models: _models,
+            ...rest
+          }) => ({ ...copy(rest), turnCount: turns.length }),
+        );
+    },
+    async findById({ runId, conversationId }) {
+      const found = conversations.find(
+        (conversation) =>
+          conversation.id === conversationId && conversation.runId === runId,
+      );
+      return found ? copy(found) : null;
+    },
+    async countByStatus(runIds) {
+      const counts = new Map<string, Record<string, number>>();
+
+      for (const conversation of conversations) {
+        if (runIds.includes(conversation.runId)) {
+          const forRun = counts.get(conversation.runId) ?? {};
+          forRun[conversation.status] = (forRun[conversation.status] ?? 0) + 1;
+          counts.set(conversation.runId, forRun);
+        }
+      }
+
+      return counts;
+    },
+    async markRunning(conversationId, startedAt) {
+      const found = conversations.find((c) => c.id === conversationId);
+
+      if (found?.status !== 'pending') {
+        return false;
+      }
+
+      found.status = 'running';
+      found.startedAt = startedAt;
+      return true;
+    },
+    appendTurn: vi.fn(async (conversationId, turn) => {
+      conversations
+        .find((c) => c.id === conversationId)
+        ?.turns.push(structuredClone(turn));
+    }),
+    async finish(conversationId, input) {
+      Object.assign(
+        conversations.find((c) => c.id === conversationId) ?? {},
+        copy(input),
+      );
+    },
+    async fail(conversationId, error, finishedAt) {
+      Object.assign(conversations.find((c) => c.id === conversationId) ?? {}, {
+        status: 'failed',
+        error,
+        finishedAt,
+      });
+    },
+    async setStatusByRun({ runIds, from, to, at: when }) {
+      for (const conversation of conversations) {
+        if (
+          runIds.includes(conversation.runId) &&
+          conversation.status === from
+        ) {
+          conversation.status = to;
+          conversation.finishedAt = when;
+        }
+      }
+    },
+  };
+
+  return {
+    reset() {
+      users = [];
+      runs = [];
+      conversations = [];
+    },
+    addUser(user: TestUser) {
+      users = [...users, user];
+    },
+    runs: () => runs,
+    conversations: () => conversations,
+    userRepository: {
+      async findById(userId: string) {
+        return users.find((user) => user.id === userId) ?? null;
+      },
+    },
+    runRepository,
+    conversationRepository,
+  };
+});
+
+vi.mock('@src/repositories/user/repository', () => ({
+  userRepository: mocks.userRepository,
+}));
+
+vi.mock('@src/repositories/aiOrderingEval/repository', () => ({
+  aiOrderingEvalRunRepository: mocks.runRepository,
+  aiOrderingEvalConversationRepository: mocks.conversationRepository,
+}));
+
+const app = createApp();
+const BASE = '/api/v1/admin/ai-ordering/eval-runs';
+
+function token(userId: string, isSuperAdmin: boolean) {
+  return `Bearer ${sign(
+    { sub: userId, isSuperAdmin, tokenVersion: 1, type: 'access' },
+    process.env.AUTH_ACCESS_TOKEN_SECRET ?? '',
+    { expiresIn: '15m' },
+  )}`;
+}
+
+const admin = () => token('user-super-admin', true);
+
+/** The assistant on a scripted fake chat model; one per test. */
+function fakeRuntime(results: AIMessage[]): AiOrderingRuntime {
+  const chatModel = fakeModel();
+
+  for (const result of results) {
+    chatModel.respond(result);
+  }
+
+  return {
+    config: AI_ORDERING_V1_2026_09_30,
+    provider: 'gemini',
+    modelName: 'test-model',
+    createChatModel: () => chatModel,
+    toToolSchema: (schema: unknown) =>
+      toGeminiToolSchema(schema as never) as Record<string, unknown>,
+    createSummaryCaller: () => async () => '摘要',
+  };
+}
+
+function useModels(runtime: AiOrderingRuntime, guest: AiOrderingTextModel) {
+  vi.spyOn(aiOrderingEvalService, 'resolveModels').mockReturnValue({
+    runtime,
+    simulatorModel: guest,
+    choices: {
+      assistant: { provider: 'gemini', model: 'test-model' },
+      simulator: { provider: 'gemini', model: 'guest-model' },
+    },
+  });
+}
+
+const riceGoal = (overrides: Partial<SimulatorGoal> = {}) =>
+  goal({
+    steps: [
+      {
+        text: '點一碗白飯',
+        kind: 'order',
+        expectedCart: [{ productId: 'prod-rice', quantity: 1 }],
+      },
+    ],
+    ...overrides,
+  });
+
+const riceProposal = () =>
+  aiOrderingModelMessageFor({
+    type: 'proposal',
+    reply: '幫你加白飯。',
+    operations: [
+      {
+        type: 'add_item',
+        summary: '白飯 x1',
+        item: { productId: 'prod-rice', quantity: 1 },
+      },
+    ],
+  });
+
+async function waitForRun(runId: string, status: string) {
+  await vi.waitFor(
+    () => {
+      expect(mocks.runs().find((run) => run.id === runId)?.status).toBe(status);
+    },
+    { timeout: 5_000, interval: 10 },
+  );
+}
+
+describe('admin AI ordering eval runs API', () => {
+  beforeEach(() => {
+    mocks.reset();
+    mocks.addUser({
+      id: 'user-super-admin',
+      isSuperAdmin: true,
+      status: 'active',
+      tokenVersion: 1,
+    });
+    mocks.addUser({
+      id: 'user-merchant',
+      isSuperAdmin: false,
+      status: 'active',
+      tokenVersion: 1,
+    });
+    vi.spyOn(aiOrderingEvalService, 'loadStoreSnapshot').mockResolvedValue({
+      store: AI_ORDERING_STORE_FIXTURE,
+      menu: AI_ORDERING_MENU_FIXTURE,
+      products: AI_ORDERING_PRODUCT_FIXTURE,
+      modifiers: AI_ORDERING_MODIFIER_FIXTURE,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('refuses anyone who is not a platform super admin', async () => {
+    const merchant = token('user-merchant', false);
+
+    const start = await request(app)
+      .post(BASE)
+      .set('Authorization', merchant)
+      .send({ storeId: AI_ORDERING_STORE_FIXTURE.id, goals: [riceGoal()] });
+    const list = await request(app).get(BASE).set('Authorization', merchant);
+
+    expect(start.status).toBe(403);
+    expect(list.status).toBe(403);
+    expect(mocks.runs()).toEqual([]);
+  });
+
+  it('runs every goal in the background and stores turns, result and trace', async () => {
+    useModels(
+      fakeRuntime([riceProposal(), new AIMessage('白飯加好了。')]),
+      scriptedGuest(['一碗白飯', leave()]).model,
+    );
+
+    const start = await request(app)
+      .post(BASE)
+      .set('Authorization', admin())
+      .send({
+        storeId: AI_ORDERING_STORE_FIXTURE.id,
+        goals: [riceGoal()],
+        turnBudget: 6,
+      });
+
+    expect(start.status, JSON.stringify(start.body)).toBe(202);
+    const run = start.body.data.run;
+    expect(run).toMatchObject({
+      storeId: AI_ORDERING_STORE_FIXTURE.id,
+      organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
+      status: 'pending',
+      versionId: AI_ORDERING_V1_2026_09_30.versionId,
+      goalCount: 1,
+      turnBudget: 6,
+      createdByUserId: 'user-super-admin',
+      counts: { pending: 1, finished: 0 },
+    });
+
+    await waitForRun(run.id, 'finished');
+
+    const detail = await request(app)
+      .get(`${BASE}/${run.id}`)
+      .set('Authorization', admin());
+
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.run.menu).toEqual(AI_ORDERING_MENU_FIXTURE);
+    expect(detail.body.data.run.counts).toMatchObject({ finished: 1 });
+    expect(detail.body.data.run.promptPreludes).toHaveLength(1);
+    const [summary] = detail.body.data.run.conversations;
+    expect(summary).toMatchObject({
+      index: 0,
+      goalId: 'goal-test',
+      status: 'finished',
+      stopReason: 'done',
+      assistantRuns: 2,
+    });
+
+    // Each finished turn was written as it happened, not only at the end.
+    expect(mocks.conversationRepository.appendTurn).toHaveBeenCalledTimes(
+      summary.turnCount,
+    );
+
+    const conversation = await request(app)
+      .get(`${BASE}/${run.id}/conversations/${summary.id}`)
+      .set('Authorization', admin());
+
+    expect(conversation.status).toBe(200);
+    const record = conversation.body.data.conversation;
+    expect(record.finalOwnCart).toEqual([
+      expect.objectContaining({ productId: 'prod-rice', quantity: 1 }),
+    ]);
+    expect(record.brief).toEqual(expect.any(String));
+    expect(record.models).toEqual({
+      simulator: 'gemini/guest-model',
+      assistant: 'gemini/test-model',
+    });
+
+    // The prelude is stored once on the run; each call points at it instead
+    // of repeating the core instructions and the menu.
+    const [prelude] = detail.body.data.run.promptPreludes;
+    const firstCall = record.trace[0].calls[0];
+    expect(firstCall.messages.slice(0, 2)).toEqual([
+      {
+        role: 'human',
+        prelude: { hash: prelude.hash, part: 'core_instructions' },
+      },
+      { role: 'human', prelude: { hash: prelude.hash, part: 'store_data' } },
+    ]);
+    expect(JSON.stringify(record.trace)).not.toContain(
+      prelude.coreInstructions.slice(0, 200),
+    );
+  });
+
+  it('cancels a run: the running conversation stops, the rest never start', async () => {
+    useModels(fakeRuntime([]), scriptedGuest([{ hang: true }]).model);
+
+    const start = await request(app)
+      .post(BASE)
+      .set('Authorization', admin())
+      .send({
+        storeId: AI_ORDERING_STORE_FIXTURE.id,
+        goals: [riceGoal({ id: 'goal-1' }), riceGoal({ id: 'goal-2' })],
+      });
+    const runId = start.body.data.run.id;
+
+    await vi.waitFor(() => {
+      expect(mocks.conversations()[0]?.status).toBe('running');
+    });
+
+    const cancel = await request(app)
+      .post(`${BASE}/${runId}/cancel`)
+      .set('Authorization', admin());
+
+    expect(cancel.status, JSON.stringify(cancel.body)).toBe(200);
+    expect(cancel.body.data.run.status).toBe('cancelled');
+
+    await vi.waitFor(() => {
+      expect(mocks.conversations()[0]).toMatchObject({
+        status: 'cancelled',
+        stopReason: 'cancelled',
+      });
+    });
+    expect(mocks.conversations()[1]?.status).toBe('cancelled');
+    expect(mocks.runs()[0]?.status).toBe('cancelled');
+
+    const again = await request(app)
+      .post(`${BASE}/${runId}/cancel`)
+      .set('Authorization', admin());
+
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('AI_ORDERING_EVAL_RUN_NOT_ACTIVE');
+  });
+
+  it('reruns a run with the same goals and model choices', async () => {
+    useModels(fakeRuntime([]), scriptedGuest([leave()]).model);
+
+    const start = await request(app)
+      .post(BASE)
+      .set('Authorization', admin())
+      .send({ storeId: AI_ORDERING_STORE_FIXTURE.id, goals: [riceGoal()] });
+    const runId = start.body.data.run.id;
+    await waitForRun(runId, 'finished');
+
+    const rerun = await request(app)
+      .post(`${BASE}/${runId}/rerun`)
+      .set('Authorization', admin());
+
+    expect(rerun.status, JSON.stringify(rerun.body)).toBe(202);
+    expect(rerun.body.data.run).toMatchObject({
+      rerunOfRunId: runId,
+      goalCount: 1,
+      models: start.body.data.run.models,
+    });
+    expect(aiOrderingEvalService.resolveModels).toHaveBeenLastCalledWith(
+      start.body.data.run.models,
+    );
+    await waitForRun(rerun.body.data.run.id, 'finished');
+
+    const list = await request(app).get(BASE).set('Authorization', admin());
+
+    expect(list.body.data.runs.map((run: { id: string }) => run.id)).toEqual([
+      rerun.body.data.run.id,
+      runId,
+    ]);
+    expect(list.body.data.total).toBe(2);
+  });
+
+  it('refuses a model with no configured route before storing anything', async () => {
+    const start = await request(app)
+      .post(BASE)
+      .set('Authorization', admin())
+      .send({
+        storeId: AI_ORDERING_STORE_FIXTURE.id,
+        goals: [riceGoal()],
+        models: { assistant: { provider: 'no-such-route', model: 'x' } },
+      });
+
+    expect(start.status).toBe(400);
+    expect(start.body.code).toBe('AI_ORDERING_EVAL_MODEL_UNAVAILABLE');
+    expect(mocks.runs()).toEqual([]);
+  });
+
+  it('marks runs cut off by a restart as interrupted, keeping unstarted goals pending', async () => {
+    useModels(fakeRuntime([]), scriptedGuest([{ hang: true }]).model);
+
+    await request(app)
+      .post(BASE)
+      .set('Authorization', admin())
+      .send({
+        storeId: AI_ORDERING_STORE_FIXTURE.id,
+        goals: [riceGoal({ id: 'goal-1' }), riceGoal({ id: 'goal-2' })],
+      });
+    await vi.waitFor(() => {
+      expect(mocks.conversations()[0]?.status).toBe('running');
+    });
+
+    await expect(aiOrderingEvalRunService.interruptActive()).resolves.toBe(1);
+
+    expect(mocks.runs()[0]?.status).toBe('interrupted');
+    expect(mocks.conversations().map((c) => c.status)).toEqual([
+      'interrupted',
+      'pending',
+    ]);
+  });
+
+  it('answers 404 for a conversation outside the run', async () => {
+    const response = await request(app)
+      .get(`${BASE}/eval-run-x/conversations/eval-conversation-x`)
+      .set('Authorization', admin());
+
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND');
+  });
+});

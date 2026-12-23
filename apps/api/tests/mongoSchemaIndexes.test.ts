@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { AiOrderingConversationMongoModel } from '../src/models/aiOrdering/mongo.js';
+import {
+  AiOrderingEvalConversationMongoModel,
+  AiOrderingEvalRunMongoModel,
+} from '../src/models/aiOrderingEval/mongo.js';
 import { AllergenMongoModel } from '../src/models/allergen/mongo.js';
 import { AuthSessionMongoModel } from '../src/models/authSession/mongo.js';
 import { CartMongoModel } from '../src/models/cart/mongo.js';
@@ -20,6 +24,8 @@ import type { Model } from 'mongoose';
 
 const modelsWithPublicId = [
   AiOrderingConversationMongoModel,
+  AiOrderingEvalConversationMongoModel,
+  AiOrderingEvalRunMongoModel,
   AllergenMongoModel,
   AuthSessionMongoModel,
   CartMongoModel,
@@ -83,6 +89,13 @@ describe('Mongo schema indexes', () => {
         storeId: 1,
         createdAt: -1,
       }),
+    ).toBe(true);
+  });
+
+  it('indexes eval runs newest first and their conversations in goal order', () => {
+    expect(hasIndex(AiOrderingEvalRunMongoModel, { createdAt: -1 })).toBe(true);
+    expect(
+      hasIndex(AiOrderingEvalConversationMongoModel, { runId: 1, index: 1 }),
     ).toBe(true);
   });
 
