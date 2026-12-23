@@ -1,5 +1,5 @@
 /**
- * The assistant's conversation store, held in memory for one evaluation run.
+ * The assistant's conversation store, held in memory.
  *
  * Same contract as the Mongo repository, so the service runs unchanged: a
  * decision is claimed once, a superseded proposal stays settled. Every read
@@ -20,7 +20,7 @@ import type {
   FindAiOrderingConversationInput,
 } from '@src/repositories/aiOrdering/repository';
 
-export function createSimulatorMemoryConversations(input: {
+export function createMemoryAiOrderingRepository(input: {
   newId: (prefix: string) => string;
   now: () => Date;
 }): AiOrderingRepository {

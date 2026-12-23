@@ -1,15 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { MemorySaver } from '@langchain/langgraph';
-import {
-  createSimulatorCartEntity,
-  createSimulatorMemoryCartRepository,
-} from '@src/modules/aiOrdering/evaluation/simulator/memoryCartRepository';
-import { createSimulatorMemoryConversations } from '@src/modules/aiOrdering/evaluation/simulator/memoryConversations';
-import { createSimulatorMenuRepositories } from '@src/modules/aiOrdering/evaluation/simulator/memoryMenuRepositories';
+import { createSimulatorCartEntity } from '@src/modules/aiOrdering/evaluation/simulator/cart';
 import { toSimulatorModelCall } from '@src/modules/aiOrdering/evaluation/simulator/trace';
 import { createInMemoryAiOrderingRateLimiter } from '@src/modules/aiOrdering/rateLimit';
+import { createMemoryAiOrderingRepository } from '@src/repositories/aiOrdering/memory.repository';
+import { createMemoryCartRepository } from '@src/repositories/cart/memory.repository';
+import { createMemoryProductRepository } from '@src/repositories/product/memory.repository';
 import { productRepository } from '@src/repositories/product/repository';
+import { createMemoryProductModifierRepository } from '@src/repositories/productModifier/memory.repository';
 import { productModifierRepository } from '@src/repositories/productModifier/repository';
 import { storeRepository } from '@src/repositories/store/repository';
 import { createAiOrderingService } from '@src/services/aiOrdering.service';
@@ -119,28 +118,30 @@ export class AiOrderingEvalService {
     // The real cart-item rules, on in-memory storage: the cart is created
     // here, and products and modifiers come from the batch snapshot.
     const cart = createGuestCartItemOperations({
-      carts: createSimulatorMemoryCartRepository({
-        cart: createSimulatorCartEntity({
-          cartId: claims.cartId,
-          storeId: store.id,
-          organizationId: store.organizationId,
-          participantId: claims.participantId,
-          serviceFeeRate: store.operation.serviceFeeRate,
-          now,
-        }),
+      carts: createMemoryCartRepository({
+        carts: [
+          createSimulatorCartEntity({
+            cartId: claims.cartId,
+            storeId: store.id,
+            organizationId: store.organizationId,
+            participantId: claims.participantId,
+            serviceFeeRate: store.operation.serviceFeeRate,
+            now,
+          }),
+        ],
         now,
       }),
-      ...createSimulatorMenuRepositories({
-        products: input.snapshot.products,
-        modifiers: input.snapshot.modifiers,
-      }),
+      products: createMemoryProductRepository(input.snapshot.products),
+      modifiers: createMemoryProductModifierRepository(
+        input.snapshot.modifiers,
+      ),
       now,
       newItemId: () => newId('cart-item'),
     });
     const checkpointer = new MemorySaver();
     // Shared by every run of this conversation; only the observer differs.
     const shared: Omit<AiOrderingServiceDeps, 'observeModelCalls'> = {
-      conversations: createSimulatorMemoryConversations({ newId, now }),
+      conversations: createMemoryAiOrderingRepository({ newId, now }),
       findStore: async (storeId) => (storeId === store.id ? store : null),
       getPublicMenu: async () => menu,
       getGuestCart: cart.getGuestCart,
