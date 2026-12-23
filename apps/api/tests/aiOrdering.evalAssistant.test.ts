@@ -14,19 +14,38 @@ import { aiOrderingModelMessageFor } from './fixtures/aiOrdering.js';
 import { goal, scriptedGuest } from './fixtures/aiOrderingSimulator.js';
 import {
   AI_ORDERING_MENU_FIXTURE,
+  AI_ORDERING_MODIFIER_FIXTURE,
+  AI_ORDERING_PRODUCT_FIXTURE,
   AI_ORDERING_STORE_FIXTURE,
 } from '../src/modules/aiOrdering/evaluation/fixture.js';
 import { runSimulatedConversation } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
-import { createSimulatorMemoryCart } from '../src/modules/aiOrdering/evaluation/simulator/memoryCart.js';
+import {
+  createSimulatorCartEntity,
+  createSimulatorMemoryCartRepository,
+} from '../src/modules/aiOrdering/evaluation/simulator/memoryCartRepository.js';
+import { createSimulatorMenuRepositories } from '../src/modules/aiOrdering/evaluation/simulator/memoryMenuRepositories.js';
 import { toGeminiToolSchema } from '../src/modules/aiOrdering/runtime/geminiSchema.js';
 import { AI_ORDERING_V1_2026_09_30 } from '../src/modules/aiOrdering/versions/index.js';
 import { aiOrderingMongoRepository } from '../src/repositories/aiOrdering/mongo.repository.js';
+import { cartRepository } from '../src/repositories/cart/repository.js';
+import { productRepository } from '../src/repositories/product/repository.js';
+import { productModifierRepository } from '../src/repositories/productModifier/repository.js';
 import { createAiOrderingEvalService } from '../src/services/aiOrderingEval.service.js';
-import { guestOrderingService } from '../src/services/guestOrdering.service.js';
+import {
+  createGuestCartItemOperations,
+  guestOrderingService,
+} from '../src/services/guestOrdering.service.js';
 
 import type { AiOrderingRuntime } from '../src/modules/aiOrdering/index.js';
+import type { CartItemInput, UpdateCartItemRequest } from '@repo/shared';
 
 const NOW = new Date('2026-12-23T00:00:00.000Z');
+const fixtureSnapshot = {
+  store: AI_ORDERING_STORE_FIXTURE,
+  menu: AI_ORDERING_MENU_FIXTURE,
+  products: AI_ORDERING_PRODUCT_FIXTURE,
+  modifiers: AI_ORDERING_MODIFIER_FIXTURE,
+};
 const signal = new AbortController().signal;
 
 function runtime(results: (AIMessage | Error)[]) {
@@ -53,10 +72,7 @@ function assistant(results: (AIMessage | Error)[]) {
   let counter = 0;
   const { runtime: value, chatModel } = runtime(results);
   const port = createAiOrderingEvalService().createSimulatorAssistant({
-    snapshot: {
-      store: AI_ORDERING_STORE_FIXTURE,
-      menu: AI_ORDERING_MENU_FIXTURE,
-    },
+    snapshot: fixtureSnapshot,
     runtime: value,
     locale: 'zh-TW',
     newId: (prefix) => `${prefix}-${++counter}`,
@@ -229,6 +245,12 @@ describe('the simulator port on the real AI ordering service', () => {
       vi.spyOn(guestOrderingService, 'addCartItem'),
       vi.spyOn(guestOrderingService, 'updateCartItem'),
       vi.spyOn(guestOrderingService, 'removeCartItem'),
+      ...[cartRepository, productRepository, productModifierRepository].flatMap(
+        (repository) =>
+          Object.keys(repository).map((key) =>
+            vi.spyOn(repository, key as never),
+          ),
+      ),
     ];
     const { port } = assistant([riceProposal(), new AIMessage('好了。')]);
 
@@ -322,20 +344,23 @@ describe('the simulator port on the real AI ordering service', () => {
 describe('the store snapshot', () => {
   it('reads the store and its public menu once', async () => {
     const getPublicMenu = vi.fn(async () => AI_ORDERING_MENU_FIXTURE);
+    const listProducts = vi.fn(async () => AI_ORDERING_PRODUCT_FIXTURE);
+    const listModifiers = vi.fn(async () => AI_ORDERING_MODIFIER_FIXTURE);
     const service = createAiOrderingEvalService({
       findStore: async () => AI_ORDERING_STORE_FIXTURE,
       getPublicMenu,
+      listProducts,
+      listModifiers,
     });
 
     const snapshot = await service.loadStoreSnapshot(
       AI_ORDERING_STORE_FIXTURE.id,
     );
 
-    expect(snapshot).toEqual({
-      store: AI_ORDERING_STORE_FIXTURE,
-      menu: AI_ORDERING_MENU_FIXTURE,
-    });
+    expect(snapshot).toEqual(fixtureSnapshot);
     expect(getPublicMenu).toHaveBeenCalledTimes(1);
+    expect(listProducts).toHaveBeenCalledTimes(1);
+    expect(listModifiers).toHaveBeenCalledTimes(1);
   });
 
   it('reports a store that does not exist', async () => {
@@ -349,18 +374,61 @@ describe('the store snapshot', () => {
   });
 });
 
-describe('the in-memory cart', () => {
+describe('the real cart rules on in-memory storage', () => {
   let counter = 0;
-  const cart = () =>
-    createSimulatorMemoryCart({
-      menu: AI_ORDERING_MENU_FIXTURE,
-      cartId: 'cart-1',
-      storeId: AI_ORDERING_STORE_FIXTURE.id,
-      participantId: 'guest',
-      serviceFeeRate: 0.1,
-      newId: (prefix) => `${prefix}-${++counter}`,
+  const claims = (participantId: string) => ({
+    storeId: AI_ORDERING_STORE_FIXTURE.id,
+    cartId: 'cart-1',
+    participantId,
+  });
+  const cart = () => {
+    const carts = createSimulatorMemoryCartRepository({
+      cart: createSimulatorCartEntity({
+        cartId: 'cart-1',
+        storeId: AI_ORDERING_STORE_FIXTURE.id,
+        organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
+        participantId: 'guest',
+        serviceFeeRate: 0.1,
+        now: () => NOW,
+      }),
       now: () => NOW,
     });
+    const ops = createGuestCartItemOperations({
+      carts,
+      ...createSimulatorMenuRepositories({
+        products: AI_ORDERING_PRODUCT_FIXTURE,
+        modifiers: AI_ORDERING_MODIFIER_FIXTURE,
+      }),
+      now: () => NOW,
+      newItemId: () => `cart-item-${++counter}`,
+    });
+
+    return {
+      addItem: (participantId: string, input: CartItemInput) =>
+        ops.addCartItem(claims(participantId), input),
+      updateItem: (
+        participantId: string,
+        itemId: string,
+        request: UpdateCartItemRequest,
+      ) => ops.updateCartItem(claims(participantId), itemId, request),
+      removeItem: (participantId: string, itemId: string) =>
+        ops.removeCartItem(claims(participantId), itemId),
+      get: (participantId = 'guest') => ops.getGuestCart(claims(participantId)),
+      joinAs: async (participantId: string) => {
+        const stored = await carts.findById('cart-1');
+
+        await carts.update('cart-1', {
+          participants: [
+            ...(stored?.participants ?? []),
+            { id: participantId, avatarKey: 'bear', joinedAt: NOW },
+          ],
+        });
+      },
+      close: async () => {
+        await carts.update('cart-1', { status: 'checked_out' });
+      },
+    };
+  };
 
   const milkTea = {
     productId: 'prod-milk-tea',
@@ -372,8 +440,8 @@ describe('the in-memory cart', () => {
     ],
   };
 
-  it('prices a line from the menu, options included, with the service fee', () => {
-    const result = cart().addItem('guest', milkTea);
+  it('prices a line from the menu, options included, with the service fee', async () => {
+    const result = await cart().addItem('guest', milkTea);
 
     expect(result.items[0]).toMatchObject({
       unitPrice: 75,
@@ -386,49 +454,98 @@ describe('the in-memory cart', () => {
     });
   });
 
-  it('merges an identical line instead of adding a second one', () => {
+  it('merges an identical line instead of adding a second one', async () => {
     const c = cart();
-    c.addItem('guest', milkTea);
+    await c.addItem('guest', milkTea);
 
-    const result = c.addItem('guest', { ...milkTea, quantity: 2 });
+    const result = await c.addItem('guest', { ...milkTea, quantity: 2 });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0]?.quantity).toBe(3);
   });
 
-  it('refuses what the real cart refuses', () => {
+  it('refuses what the real cart refuses', async () => {
     const c = cart();
 
-    expect(() =>
+    await expect(
       c.addItem('guest', { productId: 'prod-fried-chicken', quantity: 1 }),
-    ).toThrow(expect.objectContaining({ code: 'PRODUCT_SOLD_OUT' }));
-    expect(() =>
+    ).rejects.toMatchObject({ code: 'PRODUCT_SOLD_OUT' });
+    await expect(
       c.addItem('guest', { productId: 'prod-milk-tea', quantity: 1 }),
-    ).toThrow(expect.objectContaining({ code: 'MODIFIER_SELECTION_INVALID' }));
-    expect(() =>
+    ).rejects.toMatchObject({ code: 'MODIFIER_SELECTION_INVALID' });
+    await expect(
       c.addItem('guest', { productId: 'prod-unknown', quantity: 1 }),
-    ).toThrow(expect.objectContaining({ code: 'PRODUCT_NOT_FOUND' }));
-
-    const [line] = c.addItem('guest', {
-      productId: 'prod-rice',
-      quantity: 1,
-    }).items;
-
-    expect(() => c.removeItem('someone-else', line?.id ?? '')).toThrow(
-      expect.objectContaining({ code: 'NOT_ITEM_OWNER' }),
-    );
+    ).rejects.toMatchObject({ code: 'PRODUCT_NOT_FOUND' });
+    await expect(
+      c.addItem('someone-else', { productId: 'prod-rice', quantity: 1 }),
+    ).rejects.toMatchObject({ code: 'INVALID_GUEST_TOKEN' });
   });
 
-  it('updates and removes its own lines', () => {
+  it('lets only the owner change a line', async () => {
     const c = cart();
-    const [line] = c.addItem('guest', {
+    const { items } = await c.addItem('guest', {
       productId: 'prod-rice',
       quantity: 1,
-    }).items;
+    });
+    await c.joinAs('other');
+
+    await expect(
+      c.removeItem('other', items[0]?.id ?? ''),
+    ).rejects.toMatchObject({ code: 'NOT_ITEM_OWNER' });
+    await expect(
+      c.updateItem('other', items[0]?.id ?? '', { quantity: 2 }),
+    ).rejects.toMatchObject({ code: 'NOT_ITEM_OWNER' });
+  });
+
+  it('refuses a cart that is no longer active', async () => {
+    const c = cart();
+    await c.close();
+
+    await expect(
+      c.addItem('guest', { productId: 'prod-rice', quantity: 1 }),
+    ).rejects.toMatchObject({ code: 'CART_NOT_ACTIVE' });
+  });
+
+  it('updates and removes its own lines', async () => {
+    const c = cart();
+    const { items } = await c.addItem('guest', {
+      productId: 'prod-rice',
+      quantity: 1,
+    });
+    const id = items[0]?.id ?? '';
 
     expect(
-      c.updateItem('guest', line?.id ?? '', { quantity: 3 }).items[0],
-    ).toMatchObject({ quantity: 3, totalItemPrice: 60 });
-    expect(c.removeItem('guest', line?.id ?? '').items).toEqual([]);
+      (await c.updateItem('guest', id, { quantity: 3 })).items[0],
+    ).toMatchObject({
+      quantity: 3,
+      totalItemPrice: 60,
+    });
+    expect((await c.removeItem('guest', id)).items).toEqual([]);
+  });
+
+  it('refuses a write made on a stale read, as Mongo does', async () => {
+    const repo = createSimulatorMemoryCartRepository({
+      cart: createSimulatorCartEntity({
+        cartId: 'cart-1',
+        storeId: AI_ORDERING_STORE_FIXTURE.id,
+        organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
+        participantId: 'guest',
+        serviceFeeRate: 0.1,
+        now: () => NOW,
+      }),
+      now: () => NOW,
+    });
+    const first = await repo.findById('cart-1');
+
+    await repo.update('cart-1', { subtotal: 5 });
+
+    expect(
+      await repo.update(
+        'cart-1',
+        { subtotal: 9 },
+        { expectedUpdatedAt: first?.updatedAt },
+      ),
+    ).toBeNull();
+    expect((await repo.findById('cart-1'))?.subtotal).toBe(5);
   });
 });

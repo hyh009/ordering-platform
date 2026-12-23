@@ -1,12 +1,19 @@
 import { randomUUID } from 'node:crypto';
 
 import { MemorySaver } from '@langchain/langgraph';
-import { createSimulatorMemoryCart } from '@src/modules/aiOrdering/evaluation/simulator/memoryCart';
+import {
+  createSimulatorCartEntity,
+  createSimulatorMemoryCartRepository,
+} from '@src/modules/aiOrdering/evaluation/simulator/memoryCartRepository';
 import { createSimulatorMemoryConversations } from '@src/modules/aiOrdering/evaluation/simulator/memoryConversations';
+import { createSimulatorMenuRepositories } from '@src/modules/aiOrdering/evaluation/simulator/memoryMenuRepositories';
 import { toSimulatorModelCall } from '@src/modules/aiOrdering/evaluation/simulator/trace';
 import { createInMemoryAiOrderingRateLimiter } from '@src/modules/aiOrdering/rateLimit';
+import { productRepository } from '@src/repositories/product/repository';
+import { productModifierRepository } from '@src/repositories/productModifier/repository';
 import { storeRepository } from '@src/repositories/store/repository';
 import { createAiOrderingService } from '@src/services/aiOrdering.service';
+import { createGuestCartItemOperations } from '@src/services/guestOrdering.service';
 import { publicStoreService } from '@src/services/publicStore.service';
 import { ERROR_CODES } from '@src/utils/errorCode.js';
 import { NotFoundError } from '@src/utils/errors';
@@ -16,6 +23,8 @@ import type {
   PublicMenuDto,
   SupportedLocale,
 } from '@repo/shared';
+import type { ProductEntity } from '@src/models/product/model';
+import type { ProductModifierEntity } from '@src/models/productModifier/model';
 import type { StoreEntity } from '@src/models/store/model';
 import type { AiOrderingRuntime } from '@src/modules/aiOrdering';
 import type {
@@ -33,6 +42,9 @@ import type { AiOrderingServiceDeps } from '@src/services/aiOrdering.service';
 export type AiOrderingEvalStoreSnapshot = {
   store: StoreEntity;
   menu: PublicMenuDto;
+  /** The product and modifier entities the cart prices against. */
+  products: ProductEntity[];
+  modifiers: ProductModifierEntity[];
 };
 
 export type AiOrderingSimulatorAssistantInput = {
@@ -47,6 +59,8 @@ export type AiOrderingSimulatorAssistantInput = {
 export type AiOrderingEvalServiceDeps = {
   findStore: (storeId: string) => Promise<StoreEntity | null>;
   getPublicMenu: (storeId: string) => Promise<PublicMenuDto>;
+  listProducts: (storeId: string) => Promise<ProductEntity[]>;
+  listModifiers: (storeId: string) => Promise<ProductModifierEntity[]>;
 };
 
 /**
@@ -69,7 +83,13 @@ export class AiOrderingEvalService {
       throw new NotFoundError('Store not found', ERROR_CODES.STORE_NOT_FOUND);
     }
 
-    return { store, menu: await this.deps.getPublicMenu(storeId) };
+    const [menu, products, modifiers] = await Promise.all([
+      this.deps.getPublicMenu(storeId),
+      this.deps.listProducts(storeId),
+      this.deps.listModifiers(storeId),
+    ]);
+
+    return { store, menu, products, modifiers };
   }
 
   /**
@@ -96,14 +116,26 @@ export class AiOrderingEvalService {
       cartId: newId('sim-cart'),
       participantId: newId('sim-guest'),
     };
-    const cart = createSimulatorMemoryCart({
-      menu,
-      cartId: claims.cartId,
-      storeId: store.id,
-      participantId: claims.participantId,
-      serviceFeeRate: store.operation.serviceFeeRate,
-      newId,
+    // The real cart-item rules, on in-memory storage: the cart is created
+    // here, and products and modifiers come from the batch snapshot.
+    const cart = createGuestCartItemOperations({
+      carts: createSimulatorMemoryCartRepository({
+        cart: createSimulatorCartEntity({
+          cartId: claims.cartId,
+          storeId: store.id,
+          organizationId: store.organizationId,
+          participantId: claims.participantId,
+          serviceFeeRate: store.operation.serviceFeeRate,
+          now,
+        }),
+        now,
+      }),
+      ...createSimulatorMenuRepositories({
+        products: input.snapshot.products,
+        modifiers: input.snapshot.modifiers,
+      }),
       now,
+      newItemId: () => newId('cart-item'),
     });
     const checkpointer = new MemorySaver();
     // Shared by every run of this conversation; only the observer differs.
@@ -111,13 +143,10 @@ export class AiOrderingEvalService {
       conversations: createSimulatorMemoryConversations({ newId, now }),
       findStore: async (storeId) => (storeId === store.id ? store : null),
       getPublicMenu: async () => menu,
-      getGuestCart: async () => cart.get(),
-      addCartItem: async (owner, request) =>
-        cart.addItem(owner.participantId, request),
-      updateCartItem: async (owner, itemId, request) =>
-        cart.updateItem(owner.participantId, itemId, request),
-      removeCartItem: async (owner, itemId) =>
-        cart.removeItem(owner.participantId, itemId),
+      getGuestCart: cart.getGuestCart,
+      addCartItem: cart.addCartItem,
+      updateCartItem: cart.updateCartItem,
+      removeCartItem: cart.removeCartItem,
       resolveRuntime: () => input.runtime,
       getCheckpointer: async () => checkpointer,
       rateLimiter: createInMemoryAiOrderingRateLimiter({
@@ -147,7 +176,7 @@ export class AiOrderingEvalService {
       participantId: claims.participantId,
 
       async getCart() {
-        return cart.get();
+        return cart.getGuestCart(claims);
       },
 
       async send({ message, answer }) {
@@ -166,7 +195,7 @@ export class AiOrderingEvalService {
           proposals.set(response.proposalId, response.operations);
         }
 
-        return { response, cart: cart.get() };
+        return { response, cart: await cart.getGuestCart(claims) };
       },
 
       async decideProposal({ proposalId, decision }) {
@@ -189,7 +218,7 @@ export class AiOrderingEvalService {
 
         return {
           ...(result.reply !== undefined ? { reply: result.reply } : {}),
-          cart: cart.get(),
+          cart: await cart.getGuestCart(claims),
         };
       },
 
@@ -208,6 +237,9 @@ export function createAiOrderingEvalService(
   return new AiOrderingEvalService({
     findStore: (storeId) => storeRepository.findById(storeId),
     getPublicMenu: (storeId) => publicStoreService.getPublicMenu(storeId),
+    listProducts: (storeId) => productRepository.listByStore({ storeId }),
+    listModifiers: (storeId) =>
+      productModifierRepository.listByStore({ storeId }),
     ...overrides,
   });
 }

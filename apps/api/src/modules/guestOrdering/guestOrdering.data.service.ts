@@ -55,8 +55,13 @@ import type {
 import type { OrderEntity } from '@src/models/order/model';
 import type { ProductModifierEntity } from '@src/models/productModifier/model';
 import type { StoreEntity } from '@src/models/store/model';
-import type { UpdateCartInput } from '@src/repositories/cart/repository';
+import type {
+  CartRepository,
+  UpdateCartInput,
+} from '@src/repositories/cart/repository';
 import type { UpdateOrderInput } from '@src/repositories/order/repository';
+import type { ProductRepository } from '@src/repositories/product/repository';
+import type { ProductModifierRepository } from '@src/repositories/productModifier/repository';
 import type { GuestTokenClaims } from '@src/services/guestToken.service';
 
 const OPTIMISTIC_WRITE_ATTEMPTS = 3;
@@ -166,10 +171,33 @@ function assertActiveCartUsable(cart: CartEntity, requestTime: Date): void {
   }
 }
 
+/**
+ * What the cart-item operations (get, add, update, remove) read and write.
+ *
+ * Injectable so the AI ordering eval can run the real cart rules on in-memory
+ * storage. The defaults are the real repositories and the real clock.
+ */
+export type GuestCartItemDeps = {
+  carts: Pick<CartRepository, 'findById' | 'update'>;
+  products: Pick<ProductRepository, 'findById'>;
+  modifiers: Pick<ProductModifierRepository, 'listByStore'>;
+  now: () => Date;
+  newItemId: () => string;
+};
+
+const defaultCartItemDeps: GuestCartItemDeps = {
+  carts: cartRepository,
+  products: productRepository,
+  modifiers: productModifierRepository,
+  now: () => new Date(),
+  newItemId: () => `cart-item-${randomUUID()}`,
+};
+
 async function loadCartForClaims(
   claims: GuestTokenClaims,
+  carts: Pick<CartRepository, 'findById'> = cartRepository,
 ): Promise<CartEntity> {
-  const cart = await cartRepository.findById(claims.cartId);
+  const cart = await carts.findById(claims.cartId);
   if (!cart || cart.storeId !== claims.storeId) {
     throw invalidGuestTokenError();
   }
@@ -179,15 +207,16 @@ async function loadCartForClaims(
 async function updateCartWithRetry(
   cartId: string,
   mutate: (cart: CartEntity) => Promise<UpdateCartInput> | UpdateCartInput,
+  carts: Pick<CartRepository, 'findById' | 'update'> = cartRepository,
 ): Promise<CartEntity> {
   for (let attempt = 0; attempt < OPTIMISTIC_WRITE_ATTEMPTS; attempt += 1) {
-    const cart = await cartRepository.findById(cartId);
+    const cart = await carts.findById(cartId);
     if (!cart) {
       throw new NotFoundError('Cart not found', ERROR_CODES.CART_NOT_FOUND);
     }
 
     const input = await mutate(cart);
-    const updated = await cartRepository.update(cartId, input, {
+    const updated = await carts.update(cartId, input, {
       expectedUpdatedAt: cart.updatedAt,
     });
 
@@ -235,6 +264,7 @@ type ItemValidationContext = {
 };
 
 async function loadProductModifiers(
+  deps: GuestCartItemDeps,
   storeId: string,
   modifierIds: string[],
 ): Promise<ProductModifierEntity[]> {
@@ -242,7 +272,7 @@ async function loadProductModifiers(
     return [];
   }
 
-  const modifiers = await productModifierRepository.listByStore({
+  const modifiers = await deps.modifiers.listByStore({
     storeId,
     isActive: true,
   });
@@ -252,11 +282,12 @@ async function loadProductModifiers(
 }
 
 async function buildCartItemSnapshot(
+  deps: GuestCartItemDeps,
   context: ItemValidationContext,
   input: CartItemInput,
   participant: OrderingParticipantSnapshot,
 ): Promise<CartItemSnapshot> {
-  const product = await productRepository.findById(input.productId);
+  const product = await deps.products.findById(input.productId);
 
   if (
     !product ||
@@ -275,6 +306,7 @@ async function buildCartItemSnapshot(
   }
 
   const modifiers = await loadProductModifiers(
+    deps,
     context.storeId,
     product.modifierIds,
   );
@@ -287,7 +319,7 @@ async function buildCartItemSnapshot(
   const unitPrice = unitPriceOf(product.price, selectedOptions);
 
   return {
-    id: `cart-item-${randomUUID()}`,
+    id: deps.newItemId(),
     productId: product.id,
     productName: product.name,
     quantity: input.quantity,
@@ -299,7 +331,7 @@ async function buildCartItemSnapshot(
       : {}),
     ...(input.notes !== undefined ? { notes: input.notes } : {}),
     totalItemPrice: unitPrice * input.quantity,
-    createdAt: new Date(),
+    createdAt: deps.now(),
   };
 }
 
@@ -619,9 +651,12 @@ export async function getGuestSession(
   };
 }
 
-export async function getGuestCart(claims: GuestTokenClaims): Promise<CartDto> {
-  const requestTime = new Date();
-  const cart = await loadCartForClaims(claims);
+export async function getGuestCart(
+  claims: GuestTokenClaims,
+  deps: GuestCartItemDeps = defaultCartItemDeps,
+): Promise<CartDto> {
+  const requestTime = deps.now();
+  const cart = await loadCartForClaims(claims, deps.carts);
 
   assertActiveCartUsable(cart, requestTime);
   if (!findParticipant(cart.participants, claims.participantId)) {
@@ -672,23 +707,29 @@ function mergeIntoIdenticalLine(
 export async function addCartItem(
   claims: GuestTokenClaims,
   request: CartItemInput,
+  deps: GuestCartItemDeps = defaultCartItemDeps,
 ): Promise<CartDto> {
-  const requestTime = new Date();
-  const updated = await updateCartWithRetry(claims.cartId, async (cart) => {
-    const participant = assertActiveCartMembership(
-      cart,
-      claims.participantId,
-      requestTime,
-    );
-    const item = await buildCartItemSnapshot(
-      { storeId: cart.storeId },
-      request,
-      participant,
-    );
+  const requestTime = deps.now();
+  const updated = await updateCartWithRetry(
+    claims.cartId,
+    async (cart) => {
+      const participant = assertActiveCartMembership(
+        cart,
+        claims.participantId,
+        requestTime,
+      );
+      const item = await buildCartItemSnapshot(
+        deps,
+        { storeId: cart.storeId },
+        request,
+        participant,
+      );
 
-    const items = mergeIntoIdenticalLine([...cart.items, item], item.id);
-    return { items, ...computeTotals(items, cart.serviceFeeRate) };
-  });
+      const items = mergeIntoIdenticalLine([...cart.items, item], item.id);
+      return { items, ...computeTotals(items, cart.serviceFeeRate) };
+    },
+    deps.carts,
+  );
 
   return toCartDto(updated);
 }
@@ -697,66 +738,72 @@ export async function updateCartItem(
   claims: GuestTokenClaims,
   itemId: string,
   request: UpdateCartItemRequest,
+  deps: GuestCartItemDeps = defaultCartItemDeps,
 ): Promise<CartDto> {
-  const requestTime = new Date();
-  const updated = await updateCartWithRetry(claims.cartId, async (cart) => {
-    const participant = assertActiveCartMembership(
-      cart,
-      claims.participantId,
-      requestTime,
-    );
-
-    const existing = cart.items.find((item) => item.id === itemId);
-    if (!existing) {
-      throw new NotFoundError(
-        'Cart item not found',
-        ERROR_CODES.CART_ITEM_NOT_FOUND,
+  const requestTime = deps.now();
+  const updated = await updateCartWithRetry(
+    claims.cartId,
+    async (cart) => {
+      const participant = assertActiveCartMembership(
+        cart,
+        claims.participantId,
+        requestTime,
       );
-    }
 
-    if (existing.addedByParticipantId !== claims.participantId) {
-      throw new ForbiddenError(
-        'Only the participant who added an item can modify it',
-        ERROR_CODES.NOT_ITEM_OWNER,
+      const existing = cart.items.find((item) => item.id === itemId);
+      if (!existing) {
+        throw new NotFoundError(
+          'Cart item not found',
+          ERROR_CODES.CART_ITEM_NOT_FOUND,
+        );
+      }
+
+      if (existing.addedByParticipantId !== claims.participantId) {
+        throw new ForbiddenError(
+          'Only the participant who added an item can modify it',
+          ERROR_CODES.NOT_ITEM_OWNER,
+        );
+      }
+
+      const nextInput: CartItemInput = {
+        productId: existing.productId,
+        quantity: request.quantity ?? existing.quantity,
+        selectedOptions:
+          request.selectedOptions ??
+          existing.selectedOptions.map((option) => ({
+            modifierId: option.modifierId,
+            optionId: option.optionId,
+          })),
+        ...(request.notes === null
+          ? {}
+          : request.notes !== undefined
+            ? { notes: request.notes }
+            : existing.notes !== undefined
+              ? { notes: existing.notes }
+              : {}),
+      };
+
+      const rebuilt = await buildCartItemSnapshot(
+        deps,
+        { storeId: cart.storeId },
+        nextInput,
+        participant,
       );
-    }
 
-    const nextInput: CartItemInput = {
-      productId: existing.productId,
-      quantity: request.quantity ?? existing.quantity,
-      selectedOptions:
-        request.selectedOptions ??
-        existing.selectedOptions.map((option) => ({
-          modifierId: option.modifierId,
-          optionId: option.optionId,
-        })),
-      ...(request.notes === null
-        ? {}
-        : request.notes !== undefined
-          ? { notes: request.notes }
-          : existing.notes !== undefined
-            ? { notes: existing.notes }
-            : {}),
-    };
+      const nextItem: CartItemSnapshot = {
+        ...rebuilt,
+        id: existing.id,
+        createdAt: existing.createdAt,
+      };
 
-    const rebuilt = await buildCartItemSnapshot(
-      { storeId: cart.storeId },
-      nextInput,
-      participant,
-    );
-
-    const nextItem: CartItemSnapshot = {
-      ...rebuilt,
-      id: existing.id,
-      createdAt: existing.createdAt,
-    };
-
-    const items = mergeIntoIdenticalLine(
-      cart.items.map((item) => (item.id === itemId ? nextItem : item)),
-      itemId,
-    );
-    return { items, ...computeTotals(items, cart.serviceFeeRate) };
-  });
+      const items = mergeIntoIdenticalLine(
+        cart.items.map((item) => (item.id === itemId ? nextItem : item)),
+        itemId,
+      );
+      return { items, ...computeTotals(items, cart.serviceFeeRate) };
+    },
+    deps.carts,
+  );
 
   return toCartDto(updated);
 }
@@ -764,31 +811,59 @@ export async function updateCartItem(
 export async function removeCartItem(
   claims: GuestTokenClaims,
   itemId: string,
+  deps: GuestCartItemDeps = defaultCartItemDeps,
 ): Promise<CartDto> {
-  const requestTime = new Date();
-  const updated = await updateCartWithRetry(claims.cartId, (cart) => {
-    assertActiveCartMembership(cart, claims.participantId, requestTime);
+  const requestTime = deps.now();
+  const updated = await updateCartWithRetry(
+    claims.cartId,
+    (cart) => {
+      assertActiveCartMembership(cart, claims.participantId, requestTime);
 
-    const existing = cart.items.find((item) => item.id === itemId);
-    if (!existing) {
-      throw new NotFoundError(
-        'Cart item not found',
-        ERROR_CODES.CART_ITEM_NOT_FOUND,
-      );
-    }
+      const existing = cart.items.find((item) => item.id === itemId);
+      if (!existing) {
+        throw new NotFoundError(
+          'Cart item not found',
+          ERROR_CODES.CART_ITEM_NOT_FOUND,
+        );
+      }
 
-    if (existing.addedByParticipantId !== claims.participantId) {
-      throw new ForbiddenError(
-        'Only the participant who added an item can modify it',
-        ERROR_CODES.NOT_ITEM_OWNER,
-      );
-    }
+      if (existing.addedByParticipantId !== claims.participantId) {
+        throw new ForbiddenError(
+          'Only the participant who added an item can modify it',
+          ERROR_CODES.NOT_ITEM_OWNER,
+        );
+      }
 
-    const items = cart.items.filter((item) => item.id !== itemId);
-    return { items, ...computeTotals(items, cart.serviceFeeRate) };
-  });
+      const items = cart.items.filter((item) => item.id !== itemId);
+      return { items, ...computeTotals(items, cart.serviceFeeRate) };
+    },
+    deps.carts,
+  );
 
   return toCartDto(updated);
+}
+
+/**
+ * The cart-item operations on the given storage. These check only that the
+ * cart is active and the caller a participant: no store hours, no tokens.
+ */
+export function createGuestCartItemOperations(
+  overrides: Partial<GuestCartItemDeps> = {},
+) {
+  const deps: GuestCartItemDeps = { ...defaultCartItemDeps, ...overrides };
+
+  return {
+    getGuestCart: (claims: GuestTokenClaims) => getGuestCart(claims, deps),
+    addCartItem: (claims: GuestTokenClaims, request: CartItemInput) =>
+      addCartItem(claims, request, deps),
+    updateCartItem: (
+      claims: GuestTokenClaims,
+      itemId: string,
+      request: UpdateCartItemRequest,
+    ) => updateCartItem(claims, itemId, request, deps),
+    removeCartItem: (claims: GuestTokenClaims, itemId: string) =>
+      removeCartItem(claims, itemId, deps),
+  };
 }
 
 export async function leaveCart(claims: GuestTokenClaims): Promise<CartDto> {

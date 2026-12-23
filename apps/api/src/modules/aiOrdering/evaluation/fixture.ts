@@ -1,4 +1,6 @@
 import type { CartDto, PublicMenuDto } from '@repo/shared';
+import type { ProductEntity } from '@src/models/product/model';
+import type { ProductModifierEntity } from '@src/models/productModifier/model';
 import type { StoreEntity } from '@src/models/store/model';
 
 /**
@@ -365,6 +367,60 @@ export const AI_ORDERING_CART_FIXTURE: CartDto = {
   createdAt: FIXTURE_TIMESTAMP,
   updatedAt: FIXTURE_TIMESTAMP,
 };
+
+/**
+ * The fixture menu as the entities the cart reads, so fixture mode prices and
+ * validates lines without a database. Derived from the menu, not written
+ * twice, so the two cannot drift.
+ */
+export const AI_ORDERING_PRODUCT_FIXTURE: ProductEntity[] =
+  AI_ORDERING_MENU_FIXTURE.groups.flatMap((group) =>
+    group.products.map(
+      (product): ProductEntity => ({
+        id: product.id,
+        organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
+        storeId: AI_ORDERING_FIXTURE_STORE_ID,
+        categoryIds: product.categoryIds,
+        name: product.name,
+        ...(product.description !== undefined
+          ? { description: product.description }
+          : {}),
+        imageUrls: product.imageUrls,
+        price: product.price,
+        tagIds: product.tagIds,
+        allergenIds: product.allergenIds,
+        dietaryMarkerIds: product.dietaryMarkerIds,
+        modifierIds: product.modifierIds,
+        status: 'published',
+        isActive: true,
+        isSoldOut: product.isSoldOut,
+        createdAt: new Date(FIXTURE_TIMESTAMP),
+        updatedAt: new Date(FIXTURE_TIMESTAMP),
+      }),
+    ),
+  );
+
+export const AI_ORDERING_MODIFIER_FIXTURE: ProductModifierEntity[] =
+  AI_ORDERING_MENU_FIXTURE.modifiers.map(
+    (modifier): ProductModifierEntity => ({
+      id: modifier.id,
+      organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
+      storeId: AI_ORDERING_FIXTURE_STORE_ID,
+      name: modifier.name,
+      selectionType: modifier.selectionType,
+      minSelect: modifier.minSelect,
+      maxSelect: modifier.maxSelect,
+      options: modifier.options.map((option) => ({
+        ...option,
+        isActive: true,
+      })),
+      inheritCategoryAvailability: true,
+      availabilityRules: [],
+      isActive: true,
+      createdAt: new Date(FIXTURE_TIMESTAMP),
+      updatedAt: new Date(FIXTURE_TIMESTAMP),
+    }),
+  );
 
 /**
  * The tool each response type arrives on.
