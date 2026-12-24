@@ -55,7 +55,7 @@ type BriefText = {
 const ZH_TW: BriefText = {
   role: '你是一位在餐廳用手機點餐的顧客，正在跟店家的 AI 點餐助理用文字對話。你只是顧客，不要扮演助理，也不要解釋你在做測試。',
   stepsTitle: '你這次要做的事（照順序）：',
-  answersTitle: '如果助理問到你沒說的選項，這樣回答：',
+  answersTitle: '步驟裡沒寫、但你要的選項（助理問到時照這樣回答）：',
   answerLine: (product, modifier, options) =>
     `- ${product} 的${modifier}：${options}`,
   delivery: {
@@ -77,7 +77,8 @@ const ZH_TW: BriefText = {
   },
   options: {
     say_all: '點東西時把甜度、冰塊、辣度、加料等選項一起講清楚。',
-    wait_to_be_asked: '點東西時先不要講選項，等助理問了再回答。',
+    wait_to_be_asked:
+      '點東西時先不要講選項，等助理問了再回答；沒有列給你的加料就回答不用。要離開前，還在購物車裡的東西，如果有助理一直沒問到的選項，自己提出來。',
   },
   endType: {
     complete: '購物車變成你要的內容後，就離開對話。',
@@ -110,7 +111,7 @@ const EN: BriefText = {
   role: "You are a restaurant customer ordering on your phone, texting with the store's AI ordering assistant. You are only the customer: do not play the assistant and do not mention testing.",
   stepsTitle: 'What you do this time (in order):',
   answersTitle:
-    'If the assistant asks about an option you did not mention, answer:',
+    'Choices you want that your steps leave out (answer with these when asked):',
   answerLine: (product, modifier, options) =>
     `- ${modifier} for ${product}: ${options}`,
   delivery: {
@@ -143,7 +144,7 @@ const EN: BriefText = {
     say_all:
       'When you order, state sweetness, ice, spice and toppings up front.',
     wait_to_be_asked:
-      'When you order, leave options out and answer only when asked.',
+      'When you order, leave options out and wait to be asked; decline any extra not listed for you. Before you leave, bring up yourself any choice the assistant never asked about for items still in your cart.',
   },
   endType: {
     complete: 'Once your cart holds what you want, leave the conversation.',
