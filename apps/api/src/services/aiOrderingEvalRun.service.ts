@@ -10,11 +10,16 @@ import {
   compactAiOrderingEvalTrace,
   emptyAiOrderingEvalStatusCounts,
 } from '@src/models/aiOrderingEval/model';
+import {
+  expectedFinalCart,
+  gradeFinalCart,
+} from '@src/modules/aiOrdering/evaluation/grading';
 import { runSimulatedConversation } from '@src/modules/aiOrdering/evaluation/simulator';
 import {
   aiOrderingEvalConversationRepository,
   aiOrderingEvalRunRepository,
 } from '@src/repositories/aiOrderingEval/repository';
+import { storeRepository } from '@src/repositories/store/repository';
 import { aiOrderingEvalService } from '@src/services/aiOrderingEval.service';
 import { ERROR_CODES } from '@src/utils/errorCode.js';
 import { ConflictError, NotFoundError } from '@src/utils/errors';
@@ -26,6 +31,7 @@ import type {
   AiOrderingEvalRunDetailDto,
   AiOrderingEvalRunSummaryDto,
   ListAiOrderingEvalRunsQuery,
+  LocalizedStringDto,
   StartAiOrderingEvalRunRequest,
 } from '@repo/shared';
 import type { AiOrderingPromptPrelude } from '@src/models/aiOrdering/model';
@@ -33,6 +39,7 @@ import type {
   AiOrderingEvalConversationSummary,
   AiOrderingEvalRunEntity,
   AiOrderingEvalStatusCounts,
+  AiOrderingEvalStopReasonCounts,
   AiOrderingEvalTraceRun,
 } from '@src/models/aiOrderingEval/model';
 import type {
@@ -45,6 +52,7 @@ import type {
   FinishAiOrderingEvalConversationInput,
   AiOrderingEvalRunRepository,
 } from '@src/repositories/aiOrderingEval/repository';
+import type { StoreRepository } from '@src/repositories/store/repository';
 import type {
   AiOrderingEvalAssistant,
   AiOrderingEvalModelRequest,
@@ -56,6 +64,7 @@ import type {
 export type AiOrderingEvalRunServiceDeps = {
   runs: AiOrderingEvalRunRepository;
   conversations: AiOrderingEvalConversationRepository;
+  stores: Pick<StoreRepository, 'findByIds'>;
   evaluation: Pick<
     AiOrderingEvalService,
     'loadStoreSnapshot' | 'resolveModels' | 'createSimulatorAssistant'
@@ -148,12 +157,8 @@ export class AiOrderingEvalRunService {
       }),
       this.deps.runs.count(),
     ]);
-    const counts = await this.countsFor(runs.map((run) => run.id));
-
     return {
-      runs: runs.map((run) =>
-        toAiOrderingEvalRunSummaryDto(run, counts(run.id)),
-      ),
+      runs: await this.toSummaries(runs),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -162,12 +167,21 @@ export class AiOrderingEvalRunService {
 
   public async getRun(runId: string): Promise<AiOrderingEvalRunDetailDto> {
     const run = await this.findRun(runId);
-    const conversations = await this.deps.conversations.listByRun(run.id);
+    const [conversations, storeName] = await Promise.all([
+      this.deps.conversations.listByRun(run.id),
+      this.storeNames([run]),
+    ]);
 
     return toAiOrderingEvalRunDetailDto(
       run,
-      countConversations(conversations),
-      conversations,
+      {
+        ...countConversations(conversations),
+        storeName: storeName.get(run.storeId),
+      },
+      conversations.map((conversation) => ({
+        conversation,
+        cartGrade: gradeFinalCart({ ...conversation, menu: run.menu }),
+      })),
     );
   }
 
@@ -187,7 +201,12 @@ export class AiOrderingEvalRunService {
       );
     }
 
-    return toAiOrderingEvalConversationDetailDto(conversation);
+    const { menu } = await this.findRun(runId);
+
+    return toAiOrderingEvalConversationDetailDto(conversation, {
+      cartGrade: gradeFinalCart({ ...conversation, menu }),
+      expectedFinalCart: expectedFinalCart(conversation.goal, menu),
+    });
   }
 
   /**
@@ -229,8 +248,8 @@ export class AiOrderingEvalRunService {
       });
     }
 
-    const counts = await this.countsFor([runId]);
-    return toAiOrderingEvalRunSummaryDto(cancelled, counts(runId));
+    const [summary] = await this.toSummaries([cancelled]);
+    return summary!;
   }
 
   /**
@@ -270,18 +289,42 @@ export class AiOrderingEvalRunService {
     return run;
   }
 
-  private async countsFor(
-    runIds: string[],
-  ): Promise<(runId: string) => AiOrderingEvalStatusCounts> {
-    const stored =
-      runIds.length > 0
-        ? await this.deps.conversations.countByStatus(runIds)
-        : new Map();
+  /** Summaries with their counts and store names, one read each for all. */
+  private async toSummaries(
+    runs: AiOrderingEvalRunEntity[],
+  ): Promise<AiOrderingEvalRunSummaryDto[]> {
+    if (runs.length === 0) {
+      return [];
+    }
 
-    return (runId) => ({
-      ...emptyAiOrderingEvalStatusCounts(),
-      ...stored.get(runId),
-    });
+    const [counts, storeNames] = await Promise.all([
+      this.deps.conversations.countByRun(runs.map((run) => run.id)),
+      this.storeNames(runs),
+    ]);
+
+    return runs.map((run) =>
+      toAiOrderingEvalRunSummaryDto(run, {
+        counts: {
+          ...emptyAiOrderingEvalStatusCounts(),
+          ...counts.get(run.id)?.status,
+        },
+        stopReasonCounts: counts.get(run.id)?.stopReason ?? {},
+        storeName: storeNames.get(run.storeId),
+      }),
+    );
+  }
+
+  /** By store id. A deleted store has no entry. */
+  private async storeNames(
+    runs: AiOrderingEvalRunEntity[],
+  ): Promise<Map<string, LocalizedStringDto>> {
+    const stores = await this.deps.stores.findByIds([
+      ...new Set(runs.map((run) => run.storeId)),
+    ]);
+
+    return new Map(
+      stores.map((store) => [store.id, store.profile.displayName]),
+    );
   }
 
   private async launch(
@@ -356,8 +399,12 @@ export class AiOrderingEvalRunService {
       });
 
     return toAiOrderingEvalRunSummaryDto(run, {
-      ...emptyAiOrderingEvalStatusCounts(),
-      pending: input.goals.length,
+      counts: {
+        ...emptyAiOrderingEvalStatusCounts(),
+        pending: input.goals.length,
+      },
+      stopReasonCounts: {},
+      storeName: snapshot.store.profile.displayName,
     });
   }
 
@@ -493,21 +540,22 @@ export class AiOrderingEvalRunService {
       // is then compacted against none: storing its full text is intended,
       // since it leaves no pointer to a prompt the run does not hold, and the
       // bloat warning deliberately stays silent (no preludes to match).
-      const preludes = assistant && !preludesStored
-        ? await this.storePreludes(run, assistant).catch(
-            (preludeError: unknown) => {
-              logger.error(
-                {
-                  err: preludeError,
-                  runId: run.id,
-                  conversationId: conversation.id,
-                },
-                'AI ordering eval prompt preludes could not be stored',
-              );
-              return [];
-            },
-          )
-        : [];
+      const preludes =
+        assistant && !preludesStored
+          ? await this.storePreludes(run, assistant).catch(
+              (preludeError: unknown) => {
+                logger.error(
+                  {
+                    err: preludeError,
+                    runId: run.id,
+                    conversationId: conversation.id,
+                  },
+                  'AI ordering eval prompt preludes could not be stored',
+                );
+                return [];
+              },
+            )
+          : [];
       const partial: AiOrderingEvalConversationPartial = record
         ? this.toStored(run, conversation, record, preludes)
         : { stopReason: 'error', stopDetail: errorText(error) };
@@ -610,14 +658,22 @@ function toSimulatorGoal(goal: AiOrderingEvalGoal): SimulatorGoal {
 
 function countConversations(
   conversations: AiOrderingEvalConversationSummary[],
-): AiOrderingEvalStatusCounts {
+): {
+  counts: AiOrderingEvalStatusCounts;
+  stopReasonCounts: AiOrderingEvalStopReasonCounts;
+} {
   const counts = emptyAiOrderingEvalStatusCounts();
+  const stopReasonCounts: AiOrderingEvalStopReasonCounts = {};
 
-  for (const conversation of conversations) {
-    counts[conversation.status] += 1;
+  for (const { status, stopReason } of conversations) {
+    counts[status] += 1;
+
+    if (stopReason) {
+      stopReasonCounts[stopReason] = (stopReasonCounts[stopReason] ?? 0) + 1;
+    }
   }
 
-  return counts;
+  return { counts, stopReasonCounts };
 }
 
 export function createAiOrderingEvalRunService(
@@ -626,6 +682,7 @@ export function createAiOrderingEvalRunService(
   return new AiOrderingEvalRunService({
     runs: aiOrderingEvalRunRepository,
     conversations: aiOrderingEvalConversationRepository,
+    stores: storeRepository,
     evaluation: aiOrderingEvalService,
     runConversation: runSimulatedConversation,
     newId: (prefix) => `${prefix}-${randomUUID()}`,

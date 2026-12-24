@@ -55,6 +55,8 @@ export type UpdateStoreInput = {
 export type StoreRepository = {
   create(input: CreateStoreInput): Promise<StoreEntity>;
   findById(storeId: string): Promise<StoreEntity | null>;
+  /** The stores that exist among `storeIds`, in no particular order. */
+  findByIds(storeIds: string[]): Promise<StoreEntity[]>;
   listByOrganization(
     input: ListStoresByOrganizationInput,
   ): Promise<ListStoresByOrganizationResult>;

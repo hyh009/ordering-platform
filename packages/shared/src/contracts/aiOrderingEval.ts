@@ -7,7 +7,7 @@ import type {
   AiOrderingResponse,
 } from './aiOrdering.js';
 import type { ApiSuccessResponse } from './api.js';
-import type { SupportedLocale } from './metadata.js';
+import type { LocalizedStringDto, SupportedLocale } from './metadata.js';
 import type { PublicMenuDto } from './publicMenu.js';
 
 // ── AI ordering evaluation ──────────────────────────────────────────────────
@@ -166,6 +166,13 @@ export const aiOrderingEvalStopReasons = [
   'error',
 ] as const;
 
+/**
+ * Whether a conversation's final cart matched what its goal expected.
+ * `ungraded` when it did not finish or the goal does not say what to expect.
+ */
+export const aiOrderingEvalCartGrades = ['pass', 'fail', 'ungraded'] as const;
+
+export type AiOrderingEvalCartGrade = (typeof aiOrderingEvalCartGrades)[number];
 export type AiOrderingEvalGoal = z.infer<typeof aiOrderingEvalGoalSchema>;
 export type AiOrderingEvalModelChoice = z.infer<typeof modelChoiceSchema>;
 export type StartAiOrderingEvalRunRequest = z.infer<
@@ -207,6 +214,10 @@ export type AiOrderingEvalRunSummaryDto = {
   goalCount: number;
   /** The run's conversations by status, counted when read. */
   counts: Record<AiOrderingEvalConversationStatus, number>;
+  /** The conversations that have a stop reason, by it, counted when read. */
+  stopReasonCounts: Partial<Record<AiOrderingEvalStopReason, number>>;
+  /** The store's name as it is now. Absent when the store is gone. */
+  storeName?: LocalizedStringDto;
   /** The run this one repeats, when it was started as a rerun. */
   rerunOfRunId?: string;
   createdByUserId: string;
@@ -230,6 +241,8 @@ export type AiOrderingEvalConversationSummaryDto = {
   stopDetail?: string;
   assistantRuns: number;
   turnCount: number;
+  /** Computed when read, on the run's menu. */
+  cartGrade: AiOrderingEvalCartGrade;
   error?: string;
   startedAt?: string;
   finishedAt?: string;
@@ -304,6 +317,13 @@ export type AiOrderingEvalCartLineDto = {
   optionIds: string[];
 };
 
+/** A line the goal expects, with the product's option defaults filled in. */
+export type AiOrderingEvalExpectedLineDto = {
+  productId: string;
+  quantity: number;
+  optionIds: string[];
+};
+
 export type AiOrderingEvalTurnDto = {
   turnNumber: number;
   events: AiOrderingEvalTurnEventDto[];
@@ -373,6 +393,8 @@ export type AiOrderingEvalConversationDetailDto =
       error: string;
     }[];
     finalOwnCart: AiOrderingEvalCartLineDto[];
+    /** Absent when the goal does not say how the cart should end. */
+    expectedFinalCart?: AiOrderingEvalExpectedLineDto[];
     /**
      * Every assistant model call: prompts and tool calls. Kept apart from the
      * turns so a merchant-facing read can leave it out whole.

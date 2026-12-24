@@ -49,7 +49,7 @@ router.use(requireAuth, requireSuperAdmin());
  *       enum: [pending, running, finished, cancelled, interrupted, failed]
  *     AiOrderingEvalRunSummary:
  *       type: object
- *       required: [id, organizationId, storeId, status, versionId, models, goalCount, counts, createdByUserId, createdAt, updatedAt]
+ *       required: [id, organizationId, storeId, status, versionId, models, goalCount, counts, stopReasonCounts, createdByUserId, createdAt, updatedAt]
  *       properties:
  *         id:
  *           type: string
@@ -92,6 +92,14 @@ router.use(requireAuth, requireSuperAdmin());
  *               type: integer
  *             failed:
  *               type: integer
+ *         stopReasonCounts:
+ *           type: object
+ *           description: The conversations that have a stop reason, by it. Reasons with none are left out.
+ *           additionalProperties:
+ *             type: integer
+ *           example: { done: 3, stalled: 1 }
+ *         storeName:
+ *           $ref: '#/components/schemas/LocalizedString'
  *         rerunOfRunId:
  *           type: string
  *         createdByUserId:
@@ -232,7 +240,7 @@ router.use(requireAuth, requireSuperAdmin());
  *                             type: string
  *     AiOrderingEvalConversationSummary:
  *       type: object
- *       required: [id, runId, index, goalId, locale, status, assistantRuns, turnCount]
+ *       required: [id, runId, index, goalId, locale, status, assistantRuns, turnCount, cartGrade]
  *       properties:
  *         id:
  *           type: string
@@ -258,6 +266,10 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: integer
  *         turnCount:
  *           type: integer
+ *         cartGrade:
+ *           type: string
+ *           enum: [pass, fail, ungraded]
+ *           description: The final cart against the goal's expected cart, computed when read. `ungraded` unless the conversation finished and the goal says what to expect.
  *         error:
  *           type: string
  *         startedAt:
@@ -489,6 +501,21 @@ router.use(requireAuth, requireSuperAdmin());
  *               type: array
  *               items:
  *                 $ref: '#/components/schemas/AiOrderingEvalCartLine'
+ *             expectedFinalCart:
+ *               type: array
+ *               description: The cart the goal expects, option defaults filled in. Absent when the goal does not say.
+ *               items:
+ *                 type: object
+ *                 required: [productId, quantity, optionIds]
+ *                 properties:
+ *                   productId:
+ *                     type: string
+ *                   quantity:
+ *                     type: integer
+ *                   optionIds:
+ *                     type: array
+ *                     items:
+ *                       type: string
  *             trace:
  *               type: array
  *               items:

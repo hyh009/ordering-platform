@@ -11,6 +11,7 @@ import type { AiOrderingPromptPrelude } from '@src/models/aiOrdering/model';
 import type {
   AiOrderingEvalConversationEntity,
   AiOrderingEvalConversationSummary,
+  AiOrderingEvalRunCounts,
   AiOrderingEvalRunEntity,
 } from '@src/models/aiOrderingEval/model';
 import type { SimulatorTurnRecord } from '@src/modules/aiOrdering/evaluation/simulator/types';
@@ -87,11 +88,8 @@ export type AiOrderingEvalConversationRepository = {
     runId: string;
     conversationId: string;
   }): Promise<AiOrderingEvalConversationEntity | null>;
-  countByStatus(
-    runIds: string[],
-  ): Promise<
-    Map<string, Partial<Record<AiOrderingEvalConversationStatus, number>>>
-  >;
+  /** Each run's conversations by status and by stop reason, in one read. */
+  countByRun(runIds: string[]): Promise<Map<string, AiOrderingEvalRunCounts>>;
   /** Starts a pending conversation. `false` when it was no longer pending. */
   markRunning(conversationId: string, startedAt: Date): Promise<boolean>;
   appendTurn(conversationId: string, turn: SimulatorTurnRecord): Promise<void>;
