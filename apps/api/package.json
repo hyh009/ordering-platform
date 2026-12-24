@@ -15,6 +15,7 @@
     "seed": "pnpm --filter @repo/shared run build && tsx src/scripts/seedDataCli.ts",
     "replay": "pnpm --filter @repo/shared run build && tsx src/scripts/aiOrderingReplayCli.ts",
     "simulate": "pnpm --filter @repo/shared run build && tsx src/scripts/aiOrderingSimulateCli.ts",
+    "goals": "pnpm --filter @repo/shared run build && tsx src/scripts/aiOrderingGenerateCli.ts",
     "up": "docker compose -f docker/docker-compose.mongo.yml -f docker/docker-compose.redis.yml up -d",
     "down": "docker compose -f docker/docker-compose.mongo.yml -f docker/docker-compose.redis.yml down",
     "logs": "docker compose -f docker/docker-compose.mongo.yml -f docker/docker-compose.redis.yml logs -f"
