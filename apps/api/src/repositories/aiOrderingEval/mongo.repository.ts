@@ -54,6 +54,7 @@ const conversationEntityKeys = [
   'stopDetail',
   'finalOwnCart',
   'trace',
+  'simulatorTrace',
   'error',
   'startedAt',
   'finishedAt',

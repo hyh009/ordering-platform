@@ -82,6 +82,53 @@ export function addOp(
   };
 }
 
+/** One choice on a proposal card: names for the guest, ids for the service. */
+export function cardChoice(
+  modifierId: string,
+  label: string,
+  options: { optionId: string; label: string }[],
+  selectedOptionIds: string[] = [],
+  limits: { minSelect?: number; maxSelect?: number } = {},
+) {
+  const minSelect = limits.minSelect ?? 1;
+
+  return {
+    modifierId,
+    label,
+    isRequired: minSelect > 0,
+    minSelect,
+    maxSelect: limits.maxSelect ?? 1,
+    options: options.map((option) => ({ ...option, priceAdjustment: 0 })),
+    selectedOptionIds,
+  };
+}
+
+/** An add_item operation whose card carries `choices`. */
+export function cardAddOp(
+  operationId: string,
+  productId: string,
+  choices: ReturnType<typeof cardChoice>[],
+  quantity = 1,
+): AiOrderingOperation {
+  return {
+    ...addOp(operationId, productId, [], quantity),
+    choices,
+    summaryWithoutChoices: `${productId} x${quantity}`,
+  } as AiOrderingOperation;
+}
+
+export const spiceChoice = (selected: string[] = []) =>
+  cardChoice(
+    'mod-spice',
+    '辣度',
+    [
+      { optionId: 'opt-spice-none', label: '不辣' },
+      { optionId: 'opt-spice-mild', label: '小辣' },
+      { optionId: 'opt-spice-hot', label: '大辣' },
+    ],
+    selected,
+  );
+
 export function removeOp(
   operationId: string,
   itemId: string,
@@ -115,7 +162,15 @@ export const message = (reply: string): AiOrderingResponse => ({
 
 export type FakeAssistant = SimulatorAssistantPort & {
   sent: { message: string; answer?: { promptId: string; optionId: string } }[];
-  decisions: { proposalId: string; decision: string }[];
+  decisions: {
+    proposalId: string;
+    decision: string;
+    resolvedChoices?: {
+      operationId: string;
+      modifierId: string;
+      optionIds: string[];
+    }[];
+  }[];
   superseded: string[];
 };
 
@@ -126,7 +181,7 @@ export type FakeAssistant = SimulatorAssistantPort & {
  */
 export function fakeAssistant(
   responses: (AiOrderingResponse | Error | 'hang')[],
-  options: { decideReply?: string } = {},
+  options: { decideReply?: string; decideError?: Error } = {},
 ): FakeAssistant {
   let cartItems: CartItemDto[] = [otherItem];
   let pending: Extract<AiOrderingResponse, { type: 'proposal' }> | null = null;
@@ -208,8 +263,43 @@ export function fakeAssistant(
     async decideProposal(input) {
       port.decisions.push(input);
 
+      if (options.decideError) {
+        throw options.decideError;
+      }
+
       if (pending && input.decision === 'accept') {
-        apply(pending.operations);
+        // The card's answers replace what was selected, as the service does.
+        apply(
+          pending.operations.map((operation) => {
+            const answers = (input.resolvedChoices ?? []).filter(
+              (answer) => answer.operationId === operation.operationId,
+            );
+
+            if (operation.type !== 'add_item' || answers.length === 0) {
+              return operation;
+            }
+
+            const answered = new Set(answers.map((a) => a.modifierId));
+
+            return {
+              ...operation,
+              item: {
+                ...operation.item,
+                selectedOptions: [
+                  ...(operation.item.selectedOptions ?? []).filter(
+                    (selection) => !answered.has(selection.modifierId),
+                  ),
+                  ...answers.flatMap((answer) =>
+                    answer.optionIds.map((optionId) => ({
+                      modifierId: answer.modifierId,
+                      optionId,
+                    })),
+                  ),
+                ],
+              },
+            };
+          }),
+        );
       }
 
       pending = null;

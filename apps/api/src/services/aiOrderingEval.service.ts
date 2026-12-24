@@ -4,6 +4,7 @@ import { MemorySaver } from '@langchain/langgraph';
 import { env } from '@src/config/env';
 import { resolveAiOrderingRuntime } from '@src/modules/aiOrdering';
 import { createSimulatorCartEntity } from '@src/modules/aiOrdering/evaluation/simulator/cart';
+import { SimulatorDecisionRefused } from '@src/modules/aiOrdering/evaluation/simulator/errors';
 import { toSimulatorModelCall } from '@src/modules/aiOrdering/evaluation/simulator/trace';
 import { createInMemoryAiOrderingRateLimiter } from '@src/modules/aiOrdering/rateLimit';
 import {
@@ -301,7 +302,7 @@ export class AiOrderingEvalService {
         return { response, cart: await cart.getGuestCart(claims) };
       },
 
-      async decideProposal({ proposalId, decision }) {
+      async decideProposal({ proposalId, decision, resolvedChoices }) {
         const operations = proposals.get(proposalId);
 
         // The runner only decides proposals this port returned, so an unknown
@@ -310,14 +311,32 @@ export class AiOrderingEvalService {
           throw new Error(`Unknown proposal: ${proposalId}`);
         }
 
-        const result = await startRun().decideProposal(claims, {
-          proposalId,
-          keptOperationIds:
-            decision === 'accept'
-              ? operations.map((operation) => operation.operationId)
-              : [],
-          locale: input.locale,
-        });
+        // Accepting keeps every operation on the card; rejecting keeps none.
+        const result = await startRun()
+          .decideProposal(claims, {
+            proposalId,
+            keptOperationIds:
+              decision === 'accept'
+                ? operations.map((operation) => operation.operationId)
+                : [],
+            ...(decision === 'accept' && resolvedChoices?.length
+              ? { resolvedChoices }
+              : {}),
+            locale: input.locale,
+          })
+          .catch((error: unknown) => {
+            // The runner checked the card before sending, so a refusal of the
+            // choices is a defect in that check: the runner records it as its
+            // own error, not as an assistant failure.
+            if (
+              error instanceof BadRequestError &&
+              error.code === ERROR_CODES.AI_ORDERING_PROPOSAL_CHOICE_INVALID
+            ) {
+              throw new SimulatorDecisionRefused(error.message);
+            }
+
+            throw error;
+          });
 
         return {
           ...(result.reply !== undefined ? { reply: result.reply } : {}),

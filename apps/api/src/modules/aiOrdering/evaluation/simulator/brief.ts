@@ -89,7 +89,7 @@ const ZH_TW: BriefText = {
   },
   screenTitle: '畫面上的東西：',
   screen: [
-    '- 助理提出「提案」時，畫面上有「接受」「拒絕」按鈕，你會看到自己選擇了哪一個。選擇「拒絕」時，跟助理說要怎麼改。',
+    '- 助理提出「提案」時，畫面上會出現「提案卡片」，列出每樣商品和它的選項；必選的選項還沒選時會標示「尚未選擇」，沒選完就不能接受。你可以接受、拒絕（同時說你想改成什麼），或直接打字跟助理說（打字就不再處理這張卡片）。',
     '- 助理給「選項按鈕」時，要按的話就只回按鈕上一字不差的文字；也可以直接打字回答。',
     '- 你看得到自己的購物車，用它確認助理有沒有做對。',
   ],
@@ -97,6 +97,12 @@ const ZH_TW: BriefText = {
   format: [
     '- 直接打你要傳給助理的話，就像在手機上打字，不要加說明、標籤或引號。',
     '- 要離開對話時，在最後加上 [END]；只想離開、不說話時，只回 [END]。',
+    '- 回應提案卡片時，用單獨一行的標記：',
+    '  [ACCEPT] 接受提案。接受時不要加其他話（旁邊的文字不會送給助理）。',
+    '  [REJECT] 拒絕提案，並在同一則回覆裡寫上你想改成什麼（那段話會送給助理）。只回 [REJECT] 不會送出。',
+    '  [PICK 商品 > 選項名稱 > 選項內容] 替卡片上的商品選一個選項（已經填好的也可以改），名稱都照卡片上寫的；一個選項要選多個內容時，每個內容各寫一行；選項要和 [ACCEPT] 一起回。',
+    '  例：[PICK 咖哩飯 > 辣度 > 小辣] 加一行 [ACCEPT]。',
+    '- 不想按卡片、想跟助理說話時，就直接打字，不要寫上面這些標記。',
   ],
 };
 
@@ -140,18 +146,16 @@ const EN: BriefText = {
       'When you order, leave options out and answer only when asked.',
   },
   endType: {
-    complete:
-      'Once your cart holds what you want, leave the conversation.',
+    complete: 'Once your cart holds what you want, leave the conversation.',
     abandon:
       'In the end you decide not to buy: ask the assistant to remove everything you added. Once your cart is empty, leave the conversation.',
-    question:
-      'You only want answers. Once answered, leave the conversation.',
+    question: 'You only want answers. Once answered, leave the conversation.',
     sold_out:
       'What you want may be sold out. If the assistant says so, follow your steps to pick something else, or just leave.',
   },
   screenTitle: 'What is on screen:',
   screen: [
-    '- When the assistant makes a proposal, it comes with Accept and Reject buttons, and you see which one you chose. When you chose Reject, tell the assistant what to change.',
+    '- When the assistant makes a proposal, a proposal card shows each item with its choices; a required choice you have not made is marked "not chosen", and the card cannot be accepted until it is. You may accept it, reject it while saying what you want instead, or just type to the assistant (typing leaves this card unanswered).',
     '- When the assistant shows option buttons, reply with the exact button text to press one, or just type your answer.',
     '- You can see your own cart; use it to check the assistant got it right.',
   ],
@@ -159,6 +163,12 @@ const EN: BriefText = {
   format: [
     '- Type only what you send to the assistant, as you would on your phone: no notes, labels or quotes.',
     '- To leave, end your message with [END]; to leave without saying anything, reply with just [END].',
+    '- To answer a proposal card, write marker lines:',
+    '  [ACCEPT] accepts the proposal. Add nothing else when you accept (other text is not sent to the assistant).',
+    '  [REJECT] rejects it; in the same reply, write what you want instead (that text is sent to the assistant). A bare [REJECT] is not sent.',
+    '  [PICK item > choice > option] picks an option for an item on the card (also one already filled in), with the names as the card writes them; to pick several options for one choice, write one line each; a pick goes together with [ACCEPT].',
+    '  Example: [PICK Curry Rice > Spice > Mild] plus a line [ACCEPT].',
+    '- If you would rather talk to the assistant than press the card, just type, with none of these markers.',
   ],
 };
 

@@ -19,7 +19,10 @@ import {
   AI_ORDERING_STORE_FIXTURE,
 } from '../src/modules/aiOrdering/evaluation/fixture.js';
 import { createSimulatorCartEntity } from '../src/modules/aiOrdering/evaluation/simulator/cart.js';
-import { runSimulatedConversation } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
+import {
+  runSimulatedConversation,
+  SimulatorDecisionRefused,
+} from '../src/modules/aiOrdering/evaluation/simulator/index.js';
 import { toGeminiToolSchema } from '../src/modules/aiOrdering/runtime/geminiSchema.js';
 import { AI_ORDERING_V1_2026_09_30 } from '../src/modules/aiOrdering/versions/index.js';
 import { aiOrderingMongoRepository } from '../src/repositories/aiOrdering/mongo.repository.js';
@@ -280,7 +283,7 @@ describe('the simulator port on the real AI ordering service', () => {
           },
         ],
       }),
-      simulatorModel: scriptedGuest(['一碗白飯', '[END]']).model,
+      simulatorModel: scriptedGuest(['一碗白飯', '[ACCEPT]', '[END]']).model,
       assistant: port,
       options: { menu: AI_ORDERING_MENU_FIXTURE, turnBudget: 6 },
     });
@@ -299,6 +302,143 @@ describe('the simulator port on the real AI ordering service', () => {
       { turnNumber: 1, run: 'send', calls: 1 },
       { turnNumber: 2, run: 'decide', calls: 1 },
     ]);
+  });
+
+  describe('a proposal that leaves a required choice open', () => {
+    const noodleProposal = () =>
+      aiOrderingModelMessageFor({
+        type: 'proposal',
+        reply: '幫你加牛肉麵。',
+        operations: [
+          {
+            type: 'add_item',
+            summary: '牛肉麵 x1',
+            item: { productId: 'prod-beef-noodle', quantity: 1 },
+          },
+        ],
+      });
+    const noodleGoal = () =>
+      goal({ steps: [{ text: '點一碗牛肉麵，小辣', kind: 'order' }] });
+    const play = (
+      port: ReturnType<typeof assistant>['port'],
+      replies: string[],
+    ) =>
+      runSimulatedConversation({
+        goal: noodleGoal(),
+        simulatorModel: scriptedGuest(replies).model,
+        assistant: port,
+        options: { menu: AI_ORDERING_MENU_FIXTURE, turnBudget: 6 },
+      });
+
+    it('lets the guest fill the choice on the card, and the service applies it', async () => {
+      const { port } = assistant([
+        noodleProposal(),
+        new AIMessage('牛肉麵加好了。'),
+      ]);
+
+      const record = await play(port, [
+        '一碗牛肉麵',
+        '[PICK 牛肉麵 > 辣度 > 小辣]\n[ACCEPT]',
+        '[END]',
+      ]);
+
+      expect(record.stopReason).toBe('done');
+      expect(record.finalOwnCart).toEqual([
+        expect.objectContaining({
+          productId: 'prod-beef-noodle',
+          optionIds: ['opt-spice-mild'],
+        }),
+      ]);
+      expect(record.turns[1]!.events[1]).toMatchObject({
+        type: 'decision',
+        decision: 'accept',
+        resolvedChoices: [
+          expect.objectContaining({
+            modifierId: 'mod-spice',
+            optionIds: ['opt-spice-mild'],
+          }),
+        ],
+      });
+    });
+
+    it('shows the open choice on the card and blocks an accept before the service sees it', async () => {
+      const { port, chatModel } = assistant([
+        noodleProposal(),
+        new AIMessage('牛肉麵加好了。'),
+      ]);
+
+      const record = await play(port, [
+        '一碗牛肉麵',
+        '[ACCEPT]',
+        '[PICK 牛肉麵 > 辣度 > 小辣]\n[ACCEPT]',
+        '[END]',
+      ]);
+
+      // One model call for the proposal, one for the decision's closing line:
+      // the blocked accept spent none.
+      expect(chatModel.callCount).toBe(2);
+      expect(record.assistantRuns).toBe(2);
+      expect(record.invalidOutputs).toEqual([
+        expect.objectContaining({
+          turnNumber: 2,
+          attempt: 1,
+          error: expect.stringContaining('辣度'),
+        }),
+      ]);
+      expect(record.stopReason).toBe('done');
+    });
+
+    it('reports a refusal of choices the card never offered as a defect of the check', async () => {
+      const { port } = assistant([noodleProposal()]);
+      const sent = await port.send({ message: '一碗牛肉麵' }, { signal });
+
+      if (sent.response.type !== 'proposal') {
+        throw new Error('expected a proposal');
+      }
+
+      await expect(
+        port.decideProposal(
+          {
+            proposalId: sent.response.proposalId,
+            decision: 'accept',
+            resolvedChoices: [
+              {
+                operationId: sent.response.operations[0]!.operationId,
+                modifierId: 'mod-spice',
+                optionIds: ['opt-not-offered'],
+              },
+            ],
+          },
+          { signal },
+        ),
+      ).rejects.toBeInstanceOf(SimulatorDecisionRefused);
+    });
+
+    it('stops the conversation as an error when the service refuses what the check let through', async () => {
+      const { port } = assistant([noodleProposal()]);
+      const decide = port.decideProposal.bind(port);
+      // A check that let a bad option through: the port is handed an id the
+      // card never offered.
+      port.decideProposal = (input, options) =>
+        decide(
+          {
+            ...input,
+            resolvedChoices: input.resolvedChoices?.map((choice) => ({
+              ...choice,
+              optionIds: ['opt-not-offered'],
+            })),
+          },
+          options,
+        );
+
+      const record = await play(port, [
+        '一碗牛肉麵',
+        '[PICK 牛肉麵 > 辣度 > 小辣]\n[ACCEPT]',
+      ]);
+
+      expect(record.stopReason).toBe('error');
+      expect(record.stopDetail).toContain('passed the check');
+    });
   });
 
   it('keeps the trace of a run whose provider call failed, error included', async () => {

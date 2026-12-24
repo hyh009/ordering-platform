@@ -2,12 +2,14 @@
  * One simulated conversation: an LLM guest working through a goal against the
  * assistant, until it ends, gives up, or code stops it.
  *
- * The guest model only plays the guest: it types plain text, and writes the
- * leave marker when it is done. Everything else is code's: proposals are
- * accepted or rejected against the goal's expected carts, a reply matching an
- * option button presses it, and leaving waits until the guest has read the
- * assistant's answer. A rule left to the prompt is a rule a model at
- * temperature 0 breaks the same way every run.
+ * The guest model plays the guest: it types plain text, answers a proposal
+ * card with marker lines (accept, reject, pick an option), and writes the
+ * leave marker when it is done. Code plays the card's UI: it blocks what the
+ * real card would block, translates names to ids, and presses. Code does not
+ * decide proposals. It also presses an option button when a reply matches
+ * its label, and makes leaving wait until the guest has read the assistant's
+ * answer. A rule left to the prompt is a rule a model at temperature 0 breaks
+ * the same way every run.
  */
 
 import {
@@ -17,15 +19,21 @@ import {
 } from '@langchain/core/messages';
 import { renderSimulatorBrief } from '@src/modules/aiOrdering/evaluation/simulator/brief';
 import {
-  applyOperations,
-  checkAgainstExpected,
-  ownCartLines,
-} from '@src/modules/aiOrdering/evaluation/simulator/expectedCart';
+  buildProposalCard,
+  checkCardAction,
+} from '@src/modules/aiOrdering/evaluation/simulator/card';
+import { SimulatorDecisionRefused } from '@src/modules/aiOrdering/evaluation/simulator/errors';
 import { createSimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
-import { parseSimulatorReply } from '@src/modules/aiOrdering/evaluation/simulator/output';
+import {
+  parseSimulatorReply,
+  renderCardMarkers,
+} from '@src/modules/aiOrdering/evaluation/simulator/output';
+import { ownCartLines } from '@src/modules/aiOrdering/evaluation/simulator/ownCart';
+import { toTraceMessage } from '@src/modules/aiOrdering/evaluation/simulator/trace';
 import {
   SIMULATOR_NOTES,
   renderAssistantResponse,
+  renderCardProblem,
   renderSimulatorPrompt,
 } from '@src/modules/aiOrdering/evaluation/simulator/view';
 import { extractText } from '@src/modules/aiOrdering/runtime/model';
@@ -36,14 +44,18 @@ import type {
   AiOrderingResponse,
   CartDto,
 } from '@repo/shared';
+import type { ProposalCard } from '@src/modules/aiOrdering/evaluation/simulator/card';
 import type {
   SimulatorAssistantRunTrace,
   SimulatorCartLine,
   SimulatorChoiceAnswer,
   SimulatorConversationRecord,
-  SimulatorExpectedLine,
+  SimulatorDecision,
+  SimulatorGuestCall,
+  SimulatorGuestTurnTrace,
   SimulatorInvalidOutput,
   SimulatorReply,
+  SimulatorResolvedChoice,
   SimulatorRunInput,
   SimulatorStopReason,
   SimulatorTurnEvent,
@@ -58,7 +70,10 @@ export const SIMULATOR_DEFAULT_TURN_BUDGET = 30;
 const DEFAULT_STALL_TURNS = 6;
 const DEFAULT_SIMULATOR_TIMEOUT_MS = 60_000;
 const DEFAULT_ASSISTANT_TIMEOUT_MS = 120_000;
-/** One retry after an empty reply, then the conversation stops. */
+/**
+ * One retry after an empty reply or a card action the card would not take,
+ * then the conversation stops.
+ */
 const SIMULATOR_ATTEMPTS = 2;
 
 class SimulatorStop extends Error {
@@ -143,6 +158,15 @@ async function withDeadline<T>(
       throw new SimulatorStop('cancelled');
     }
 
+    // The runner's own check let this action through, so the refusal is a
+    // defect on this side, not a failure of the assistant.
+    if (error instanceof SimulatorDecisionRefused) {
+      throw new SimulatorStop(
+        'error',
+        `the assistant refused a card action that passed the check: ${error.message}`,
+      );
+    }
+
     throw new SimulatorStop(
       side === 'assistant' ? 'assistant_error' : 'simulator_error',
       errorMessage(error),
@@ -194,6 +218,7 @@ export async function runSimulatedConversation(
   const trace: SimulatorAssistantRunTrace[] | undefined = assistant.takeTrace
     ? []
     : undefined;
+  const simulatorTrace: SimulatorGuestTurnTrace[] = [];
 
   const assistantCall = <T>(work: (signal: AbortSignal) => Promise<T>) =>
     withDeadline('assistant', assistantTimeoutMs, options.signal, work);
@@ -232,40 +257,26 @@ export async function runSimulatedConversation(
     assistantRuns += 1;
   };
 
-  // A goal with no expected cart wants the guest's cart left as it is.
-  const expectedCarts: SimulatorExpectedLine[][] = goal.steps.flatMap((step) =>
-    step.expectedCart ? [step.expectedCart] : [],
-  );
-
-  if (expectedCarts.length === 0) {
-    expectedCarts.push([]);
-  }
-
-  /**
-   * Accept when the cart after the proposal fits any step's expected cart:
-   * the guest may say several steps at once, so code does not track which step
-   * it is on. Rejects with the first step's reason.
-   */
-  const judge = (proposal: PendingProposal) => {
-    const after = applyOperations(cart, proposal.operations);
-    const checks = expectedCarts.map((expected) =>
-      checkAgainstExpected(menu, after, expected),
-    );
-
-    return checks.find((check) => check.consistent) ?? checks[0]!;
-  };
-
+  /** What the guest chose on the card; the port gets it as ids. */
   const decide = async (
     events: SimulatorTurnEvent[],
     proposal: PendingProposal,
-    decision: 'accept' | 'reject',
-    reason?: string,
+    decision: SimulatorDecision,
+    resolvedChoices: SimulatorResolvedChoice[],
   ) => {
-    spendRun();
+    // A reject calls no model, so only an accept costs an assistant run.
+    if (decision === 'accept') {
+      spendRun();
+    }
+
     const started = now();
     const result = await assistantRun('decide', (signal) =>
       assistant.decideProposal(
-        { proposalId: proposal.proposalId, decision },
+        {
+          proposalId: proposal.proposalId,
+          decision,
+          ...(resolvedChoices.length > 0 ? { resolvedChoices } : {}),
+        },
         { signal },
       ),
     );
@@ -275,7 +286,7 @@ export async function runSimulatedConversation(
       type: 'decision',
       proposalId: proposal.proposalId,
       decision,
-      ...(reason ? { reason } : {}),
+      ...(resolvedChoices.length > 0 ? { resolvedChoices } : {}),
       ...(result.reply ? { reply: result.reply } : {}),
       durationMs: now() - started,
     });
@@ -323,7 +334,12 @@ export async function runSimulatedConversation(
         : null;
   };
 
-  const screen = (): SimulatorScreen => ({
+  const currentCard = (): ProposalCard | null =>
+    pendingProposal
+      ? buildProposalCard(pendingProposal.operations, menu, cart)
+      : null;
+
+  const screen = (card: ProposalCard | null): SimulatorScreen => ({
     ...(pendingChoices
       ? {
           choices: {
@@ -332,13 +348,23 @@ export async function runSimulatedConversation(
           },
         }
       : {}),
+    ...(card ? { card } : {}),
   });
+
+  /** The guest's card action once the card has taken it: ready to press. */
+  type CardPress = {
+    decision: SimulatorDecision;
+    resolvedChoices: SimulatorResolvedChoice[];
+    markers: string;
+  };
 
   const askSimulator = async (
     turnNumber: number,
+    card: ProposalCard | null,
   ): Promise<{
     raw: string;
     reply: SimulatorReply;
+    press?: CardPress;
     attempts: number;
     durationMs: number;
   }> => {
@@ -346,26 +372,54 @@ export async function runSimulatedConversation(
       menu,
       transcript,
       cart,
-      screen: screen(),
+      screen: screen(card),
       notes,
     });
     const messages: BaseMessage[] = [
       new SystemMessage(brief),
       new HumanMessage(prompt),
     ];
+    const calls: SimulatorGuestCall[] = [];
+    simulatorTrace.push({ turnNumber, calls });
     const started = now();
+    let lastCardProblem: string | undefined;
 
     for (let attempt = 1; attempt <= SIMULATOR_ATTEMPTS; attempt += 1) {
-      const result = await withDeadline(
-        'simulator',
-        simulatorTimeoutMs,
-        options.signal,
-        (signal) => simulatorModel.invoke(messages, { signal }),
-      );
-      const raw = extractText(result.content);
+      const sent = messages.map(toTraceMessage);
+      let raw: string;
+
+      try {
+        const result = await withDeadline(
+          'simulator',
+          simulatorTimeoutMs,
+          options.signal,
+          (signal) => simulatorModel.invoke(messages, { signal }),
+        );
+        raw = extractText(result.content);
+      } catch (error) {
+        calls.push({
+          callNumber: attempt,
+          messages: sent,
+          error: errorMessage(error),
+        });
+        throw error;
+      }
+
+      calls.push({
+        callNumber: attempt,
+        messages: sent,
+        output: { role: 'ai', content: raw },
+      });
       const parsed = parseSimulatorReply(raw);
 
-      if (parsed.ok) {
+      if (!parsed.ok) {
+        lastCardProblem = undefined;
+        invalidOutputs.push({ turnNumber, attempt, raw, error: parsed.error });
+        messages.push(new AIMessage(raw), new HumanMessage(notesText.retry));
+        continue;
+      }
+
+      if (!parsed.reply.card) {
         return {
           raw,
           reply: parsed.reply,
@@ -374,60 +428,96 @@ export async function runSimulatedConversation(
         };
       }
 
-      invalidOutputs.push({ turnNumber, attempt, raw, error: parsed.error });
-      messages.push(new AIMessage(raw), new HumanMessage(notesText.retry));
+      // Code plays the card's UI: what the real card would block is not sent,
+      // and costs the assistant nothing.
+      const check = checkCardAction(
+        card,
+        parsed.reply.card,
+        parsed.reply.message,
+      );
+
+      if (check.ok) {
+        return {
+          raw,
+          reply: parsed.reply,
+          press: {
+            decision: check.decision,
+            resolvedChoices: check.resolvedChoices,
+            markers: renderCardMarkers(check.decision, parsed.reply.card.picks),
+          },
+          attempts: attempt,
+          durationMs: now() - started,
+        };
+      }
+
+      const problems = check.problems.map((problem) =>
+        renderCardProblem(problem, goal.locale),
+      );
+      lastCardProblem = problems.join('; ');
+      invalidOutputs.push({
+        turnNumber,
+        attempt,
+        raw,
+        error: `card action invalid: ${lastCardProblem}`,
+      });
+      messages.push(
+        new AIMessage(raw),
+        new HumanMessage(notesText.cardInvalid(problems)),
+      );
     }
 
     throw new SimulatorStop(
       'sim_format_error',
-      `${SIMULATOR_ATTEMPTS} empty replies in a row`,
+      lastCardProblem
+        ? `${SIMULATOR_ATTEMPTS} invalid card actions in a row: ${lastCardProblem}`
+        : `${SIMULATOR_ATTEMPTS} empty replies in a row`,
     );
   };
 
   const playTurn = async (record: SimulatorTurnRecord) => {
     const { events, turnNumber } = record;
     const cartBefore = cartKey(cart);
+    const proposal = pendingProposal;
 
-    // Code presses the proposal's buttons before the guest speaks.
-    if (pendingProposal) {
-      const check = judge(pendingProposal);
-
-      if (check.consistent) {
-        await decide(events, pendingProposal, 'accept');
-        notes.push(notesText.pressedAccept);
-      } else {
-        await decide(events, pendingProposal, 'reject', check.reason);
-        notes.push(notesText.pressedReject(check.reason));
-      }
-    }
-
-    const { raw, reply, attempts, durationMs } = await askSimulator(turnNumber);
+    const { raw, reply, press, attempts, durationMs } = await askSimulator(
+      turnNumber,
+      currentCard(),
+    );
     notes = [];
     events.push({ type: 'simulator', raw, reply, attempts, durationMs });
 
-    if (reply.message) {
+    if (press && proposal) {
+      transcript.push({ who: 'guest', text: press.markers });
+      await decide(events, proposal, press.decision, press.resolvedChoices);
+    }
+
+    // Accepting sends no message, so text beside [ACCEPT] is dropped. A reject
+    // comes with what the guest wants instead, which is sent after it.
+    const message = press?.decision === 'accept' ? '' : reply.message;
+
+    if (message) {
       const option = pendingChoices?.options.find(
-        (candidate) => candidate.label.trim() === reply.message,
+        (candidate) => candidate.label.trim() === message,
       );
       const answer =
         pendingChoices && option
           ? { promptId: pendingChoices.promptId, optionId: option.id }
           : undefined;
 
-      await send(events, reply.message, answer);
-
-      // The guest has not read this answer yet: it may be "sold out" or a new
-      // question. Leaving counts only once the guest has read it and still goes.
-      if (reply.leaves) {
-        events.push({
-          type: 'guard',
-          kind: 'end_after_answer',
-          detail: 'leaving deferred until the guest has read the answer',
-        });
-        notes.push(notesText.endAfterAnswer);
-      }
-    } else if (reply.leaves) {
+      await send(events, message, answer);
+    } else if (!press && reply.leaves) {
       throw new SimulatorStop('done');
+    }
+
+    // The guest has not read this answer yet: it may be "sold out" or a new
+    // question. Leaving counts only once the guest has read it and still goes.
+    if (reply.leaves) {
+      events.push({
+        type: 'guard',
+        kind: 'end_after_answer',
+        detail: 'leaving deferred until the guest has read the answer',
+      });
+      notes.push(notesText.endAfterAnswer);
     }
 
     stallCount = cartKey(cart) === cartBefore ? stallCount + 1 : 0;
@@ -500,5 +590,6 @@ export async function runSimulatedConversation(
     ...(stopDetail ? { stopDetail } : {}),
     finalOwnCart: cart,
     ...(trace ? { trace } : {}),
+    simulatorTrace,
   };
 }
