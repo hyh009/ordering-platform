@@ -36,8 +36,9 @@ import type {
  * `AI_ORDERING_SIM_PROVIDER` / `AI_ORDERING_SIM_MODEL` when set, else the same
  * route, always at temperature 0.
  *
- * Each record carries a `trace` with every prompt and tool call: debugging
- * material, not for merchants.
+ * Each record carries a `trace` with every prompt and tool call, and a
+ * `simulatorTrace` with the guest model's own prompts, outputs and retries:
+ * debugging material, not for merchants.
  */
 
 type Args = {

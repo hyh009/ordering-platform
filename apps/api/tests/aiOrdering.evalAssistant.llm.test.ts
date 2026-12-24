@@ -7,8 +7,9 @@
  * service end to end and leaves a trace.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import { parse } from 'dotenv';
 import { describe, expect, it } from 'vitest';
@@ -95,15 +96,22 @@ describe.skipIf(!enabled)(
         options: { menu: AI_ORDERING_MENU_FIXTURE, turnBudget: 8 },
       });
 
-      expect(
-        record.stopReason,
-        `${record.stopDetail ?? ''}\n${JSON.stringify(record.turns, null, 2)}`,
-      ).toBe('done');
-      expect(record.finalOwnCart).toEqual([
-        expect.objectContaining({ productId: 'prod-rice', quantity: 1 }),
-      ]);
-      expect(record.trace?.length).toBeGreaterThan(0);
-      expect(record.trace?.every((run) => run.calls.length > 0)).toBe(true);
+      try {
+        expect(record.stopReason, record.stopDetail).toBe('done');
+        expect(record.finalOwnCart).toEqual([
+          expect.objectContaining({ productId: 'prod-rice', quantity: 1 }),
+        ]);
+        expect(record.trace?.length).toBeGreaterThan(0);
+        expect(record.trace?.every((run) => run.calls.length > 0)).toBe(true);
+      } catch (error) {
+        // A real-model run is paid and not repeatable: keep the whole record,
+        // so a failure can be read without running it again.
+        const dir = join(tmpdir(), 'ai-ordering-llm-tests');
+        const file = join(dir, `evalAssistant-${Date.now()}.json`);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(file, JSON.stringify(record, null, 2));
+        throw new Error(`Record saved to ${file}`, { cause: error });
+      }
     }, 300_000);
   },
 );

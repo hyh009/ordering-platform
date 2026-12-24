@@ -15,7 +15,7 @@ import type {
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 import type { AiOrderingModelCallTrace } from '@src/modules/aiOrdering/runtime/debugTrace';
 
-function toTraceMessage(message: BaseMessage): SimulatorTraceMessage {
+export function toTraceMessage(message: BaseMessage): SimulatorTraceMessage {
   const toolCalls =
     (message as { tool_calls?: { name: string; args: unknown }[] })
       .tool_calls ?? [];

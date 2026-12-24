@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { compactAiOrderingEvalTrace } from '../src/models/aiOrderingEval/model.js';
+import {
+  compactAiOrderingEvalGuestTrace,
+  compactAiOrderingEvalTrace,
+} from '../src/models/aiOrderingEval/model.js';
 
 import type { AiOrderingPromptPrelude } from '../src/models/aiOrdering/model.js';
-import type { SimulatorAssistantRunTrace } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
+import type {
+  SimulatorAssistantRunTrace,
+  SimulatorGuestTurnTrace,
+} from '../src/modules/aiOrdering/evaluation/simulator/index.js';
 
 const prelude: AiOrderingPromptPrelude = {
   hash: 'hash-1',
@@ -13,9 +19,7 @@ const prelude: AiOrderingPromptPrelude = {
   createdAt: new Date('2026-12-23T00:00:00.000Z'),
 };
 
-const traceOf = (
-  ...contents: string[]
-): SimulatorAssistantRunTrace[] => [
+const traceOf = (...contents: string[]): SimulatorAssistantRunTrace[] => [
   {
     turnNumber: 1,
     run: 'send',
@@ -57,5 +61,69 @@ describe('compactAiOrderingEvalTrace', () => {
       { role: 'human', content: 'CORE INSTRUCTIONS v2' },
       { role: 'human', content: '一碗白飯' },
     ]);
+  });
+});
+
+describe('compactAiOrderingEvalGuestTrace', () => {
+  const guestTrace = (brief: string): SimulatorGuestTurnTrace[] =>
+    [1, 2].map((turnNumber) => ({
+      turnNumber,
+      calls: [
+        {
+          callNumber: 1,
+          messages: [
+            { role: 'system', content: brief },
+            { role: 'human', content: `turn ${turnNumber} prompt` },
+          ],
+          output: { role: 'ai', content: '一碗白飯' },
+        },
+        {
+          callNumber: 2,
+          messages: [
+            { role: 'system', content: brief },
+            { role: 'human', content: `turn ${turnNumber} prompt` },
+            { role: 'ai', content: '' },
+            { role: 'human', content: 'retry note' },
+          ],
+          error: 'timed out',
+        },
+      ],
+    }));
+
+  it('keeps the brief once: every call points at it instead', () => {
+    const brief = 'BRIEF '.repeat(50);
+    const stored = compactAiOrderingEvalGuestTrace(guestTrace(brief), brief);
+
+    expect(JSON.stringify(stored)).not.toContain('BRIEF');
+    expect(stored[0]?.calls[0]?.messages).toEqual([
+      { role: 'system', ref: 'brief' },
+      { role: 'human', content: 'turn 1 prompt' },
+    ]);
+    expect(stored[1]?.calls[1]).toMatchObject({
+      callNumber: 2,
+      error: 'timed out',
+      messages: [
+        { role: 'system', ref: 'brief' },
+        { role: 'human', content: 'turn 2 prompt' },
+        { role: 'ai', content: '' },
+        { role: 'human', content: 'retry note' },
+      ],
+    });
+    expect(stored[0]?.calls[0]?.output).toEqual({
+      role: 'ai',
+      content: '一碗白飯',
+    });
+  });
+
+  it('keeps the text of a system message that is not the brief', () => {
+    const stored = compactAiOrderingEvalGuestTrace(
+      guestTrace('OTHER'),
+      'BRIEF',
+    );
+
+    expect(stored[0]?.calls[0]?.messages[0]).toEqual({
+      role: 'system',
+      content: 'OTHER',
+    });
   });
 });

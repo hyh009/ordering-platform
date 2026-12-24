@@ -130,6 +130,7 @@ const mocks = vi.hoisted(() => {
           ({
             turns,
             trace: _trace,
+            simulatorTrace: _simulatorTrace,
             invalidOutputs: _invalid,
             finalOwnCart: _cart,
             brief: _brief,
@@ -313,26 +314,27 @@ function breakSecondTraceRead() {
     aiOrderingEvalService,
   );
 
-  vi.spyOn(aiOrderingEvalService, 'createSimulatorAssistant').mockImplementation(
-    (input) => {
-      const assistant = real(input);
-      const takeTrace = assistant.takeTrace?.bind(assistant);
-      let reads = 0;
+  vi.spyOn(
+    aiOrderingEvalService,
+    'createSimulatorAssistant',
+  ).mockImplementation((input) => {
+    const assistant = real(input);
+    const takeTrace = assistant.takeTrace?.bind(assistant);
+    let reads = 0;
 
-      return {
-        ...assistant,
-        takeTrace: () => {
-          reads += 1;
+    return {
+      ...assistant,
+      takeTrace: () => {
+        reads += 1;
 
-          if (reads === 2) {
-            throw new Error('trace read exploded');
-          }
+        if (reads === 2) {
+          throw new Error('trace read exploded');
+        }
 
-          return takeTrace?.() ?? [];
-        },
-      };
-    },
-  );
+        return takeTrace?.() ?? [];
+      },
+    };
+  });
 }
 
 type StoredMessage = { content?: string };
@@ -409,7 +411,7 @@ describe('admin AI ordering eval runs API', () => {
   it('runs every goal in the background and stores turns, result and trace', async () => {
     useModels(
       fakeRuntime([riceProposal(), new AIMessage('白飯加好了。')]),
-      scriptedGuest(['一碗白飯', leave()]).model,
+      scriptedGuest(['一碗白飯', '[ACCEPT]', leave()]).model,
     );
 
     const start = await request(app)
@@ -493,12 +495,30 @@ describe('admin AI ordering eval runs API', () => {
     // longer message. A prompt format that stops matching fails here.
     expect(allStoredMessages(record.trace).length).toBeGreaterThan(0);
     expectNoPreludeText(record.trace, detail.body.data.run.promptPreludes);
+
+    // The guest's own model calls: each turn's prompt and output, with the
+    // brief stored once on the conversation and pointed at from every call.
+    expect(
+      record.simulatorTrace.map(
+        (turn: { turnNumber: number }) => turn.turnNumber,
+      ),
+    ).toEqual([1, 2, 3]);
+    const guestCall = record.simulatorTrace[0].calls[0];
+    expect(guestCall.messages[0]).toEqual({ role: 'system', ref: 'brief' });
+    expect(guestCall.messages[1].content).toContain('你的購物車');
+    expect(guestCall.output).toEqual({ role: 'ai', content: '一碗白飯' });
+    expect(record.simulatorTrace[1].calls[0].output.content).toBe('[ACCEPT]');
+    expect(JSON.stringify(record.simulatorTrace)).not.toContain(
+      record.brief.slice(0, 40),
+    );
+    // The menu is the run's, stored once there; the guest was never sent it.
+    expect(JSON.stringify(record.simulatorTrace)).not.toContain('prod-rice');
   });
 
   it('keeps what a failed conversation collected, and still stores the preludes', async () => {
     useModels(
       fakeRuntime([riceProposal(), new AIMessage('白飯加好了。')]),
-      scriptedGuest(['一碗白飯', leave()]).model,
+      scriptedGuest(['一碗白飯', '[ACCEPT]', leave()]).model,
     );
     breakSecondTraceRead();
 
@@ -541,7 +561,7 @@ describe('admin AI ordering eval runs API', () => {
   it('does not let a failed prelude write hide the conversation error', async () => {
     useModels(
       fakeRuntime([riceProposal(), new AIMessage('白飯加好了。')]),
-      scriptedGuest(['一碗白飯', leave()]).model,
+      scriptedGuest(['一碗白飯', '[ACCEPT]', leave()]).model,
     );
     breakSecondTraceRead();
     vi.spyOn(mocks.runRepository, 'addPromptPreludes').mockRejectedValue(

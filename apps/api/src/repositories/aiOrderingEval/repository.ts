@@ -69,6 +69,7 @@ export type FinishAiOrderingEvalConversationInput = Pick<
   | 'stopDetail'
   | 'finalOwnCart'
   | 'trace'
+  | 'simulatorTrace'
   | 'finishedAt'
 >;
 

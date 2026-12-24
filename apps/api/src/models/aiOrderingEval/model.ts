@@ -9,6 +9,7 @@ import type {
   SimulatorAssistantRunTrace,
   SimulatorCartLine,
   SimulatorGoal,
+  SimulatorGuestTurnTrace,
   SimulatorInvalidOutput,
   SimulatorStopReason,
   SimulatorTraceMessage,
@@ -76,6 +77,27 @@ export type AiOrderingEvalTraceRun = {
 };
 
 /**
+ * A stored message of the simulated guest's model call: its text, or `brief`
+ * when it is the conversation's brief, which opens every call and is stored
+ * once on the conversation.
+ */
+export type AiOrderingEvalGuestTraceMessage = {
+  role: string;
+  content?: string;
+  ref?: 'brief';
+};
+
+export type AiOrderingEvalGuestTurnTrace = {
+  turnNumber: number;
+  calls: {
+    callNumber: number;
+    messages: AiOrderingEvalGuestTraceMessage[];
+    output?: AiOrderingEvalGuestTraceMessage;
+    error?: string;
+  }[];
+};
+
+/**
  * One simulated conversation of a run.
  *
  * Created `pending` with the run, so a goal that never started is still on
@@ -99,6 +121,13 @@ export type AiOrderingEvalConversationEntity = {
   finalOwnCart: SimulatorCartLine[];
   /** Prompts and tool calls. Kept apart from the turns: super admin only. */
   trace?: AiOrderingEvalTraceRun[];
+  /**
+   * The simulated guest's own model calls per turn, super admin only. The
+   * menu is not part of what the guest is sent, and the run already holds it
+   * once (`menu` above); what repeats on every call is the brief, which is
+   * `brief` here and referenced by `ref` from the messages.
+   */
+  simulatorTrace?: AiOrderingEvalGuestTurnTrace[];
   error?: string;
   startedAt?: Date;
   finishedAt?: Date;
@@ -112,8 +141,41 @@ export type AiOrderingEvalConversationEntity = {
  */
 export type AiOrderingEvalConversationSummary = Omit<
   AiOrderingEvalConversationEntity,
-  'turns' | 'trace' | 'invalidOutputs' | 'finalOwnCart' | 'brief' | 'models'
+  | 'turns'
+  | 'trace'
+  | 'simulatorTrace'
+  | 'invalidOutputs'
+  | 'finalOwnCart'
+  | 'brief'
+  | 'models'
 > & { turnCount: number };
+
+/**
+ * The guest's trace as stored: a message that is exactly the conversation's
+ * brief becomes a pointer to it, so the brief is kept once, not once per call.
+ * Matching is on the exact text that was sent.
+ */
+export function compactAiOrderingEvalGuestTrace(
+  trace: SimulatorGuestTurnTrace[],
+  brief: string,
+): AiOrderingEvalGuestTurnTrace[] {
+  const compact = (
+    message: SimulatorTraceMessage,
+  ): AiOrderingEvalGuestTraceMessage =>
+    message.content === brief
+      ? { role: message.role, ref: 'brief' }
+      : { role: message.role, content: message.content };
+
+  return trace.map((turn) => ({
+    turnNumber: turn.turnNumber,
+    calls: turn.calls.map((call) => ({
+      callNumber: call.callNumber,
+      messages: call.messages.map(compact),
+      ...(call.output ? { output: compact(call.output) } : {}),
+      ...(call.error !== undefined ? { error: call.error } : {}),
+    })),
+  }));
+}
 
 /**
  * A trace as stored: every message that repeats a prelude's core instructions

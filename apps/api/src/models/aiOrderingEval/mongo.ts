@@ -93,6 +93,7 @@ const aiOrderingEvalConversationSchema =
       stopDetail: { type: String },
       finalOwnCart: { type: Schema.Types.Mixed, default: () => [] },
       trace: { type: Schema.Types.Mixed },
+      simulatorTrace: { type: Schema.Types.Mixed },
       error: { type: String },
       startedAt: { type: Date },
       finishedAt: { type: Date },

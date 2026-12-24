@@ -298,6 +298,32 @@ router.use(requireAuth, requireSuperAdmin());
  *                   type: string
  *                 leaves:
  *                   type: boolean
+ *                 card:
+ *                   type: object
+ *                   description: The card markers the reply held, by name.
+ *                   required: [decisions, picks, malformedPicks]
+ *                   properties:
+ *                     decisions:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                         enum: [accept, reject]
+ *                     picks:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         required: [item, choice, option]
+ *                         properties:
+ *                           item:
+ *                             type: string
+ *                           choice:
+ *                             type: string
+ *                           option:
+ *                             type: string
+ *                     malformedPicks:
+ *                       type: array
+ *                       items:
+ *                         type: string
  *             attempts:
  *               type: integer
  *             durationMs:
@@ -333,8 +359,21 @@ router.use(requireAuth, requireSuperAdmin());
  *             decision:
  *               type: string
  *               enum: [accept, reject]
- *             reason:
- *               type: string
+ *             resolvedChoices:
+ *               type: array
+ *               description: The choices the guest answered on the card, by id.
+ *               items:
+ *                 type: object
+ *                 required: [operationId, modifierId, optionIds]
+ *                 properties:
+ *                   operationId:
+ *                     type: string
+ *                   modifierId:
+ *                     type: string
+ *                   optionIds:
+ *                     type: array
+ *                     items:
+ *                       type: string
  *             reply:
  *               type: string
  *             durationMs:
@@ -350,6 +389,20 @@ router.use(requireAuth, requireSuperAdmin());
  *               enum: [end_after_answer]
  *             detail:
  *               type: string
+ *     AiOrderingEvalGuestTraceMessage:
+ *       type: object
+ *       required: [role]
+ *       properties:
+ *         role:
+ *           type: string
+ *           example: system
+ *         content:
+ *           type: string
+ *           description: Absent when `ref` stands in for the text.
+ *         ref:
+ *           type: string
+ *           enum: [brief]
+ *           description: The conversation's `brief`, stored once.
  *     AiOrderingEvalTraceMessage:
  *       type: object
  *       required: [role]
@@ -465,6 +518,33 @@ router.use(requireAuth, requireSuperAdmin());
  *                             $ref: '#/components/schemas/AiOrderingEvalTraceMessage'
  *                         output:
  *                           $ref: '#/components/schemas/AiOrderingEvalTraceMessage'
+ *                         error:
+ *                           type: string
+ *             simulatorTrace:
+ *               type: array
+ *               description: >-
+ *                 The simulated guest's own model calls per turn. A message
+ *                 with `ref: brief` stands for the conversation's `brief`.
+ *               items:
+ *                 type: object
+ *                 required: [turnNumber, calls]
+ *                 properties:
+ *                   turnNumber:
+ *                     type: integer
+ *                   calls:
+ *                     type: array
+ *                     items:
+ *                       type: object
+ *                       required: [callNumber, messages]
+ *                       properties:
+ *                         callNumber:
+ *                           type: integer
+ *                         messages:
+ *                           type: array
+ *                           items:
+ *                             $ref: '#/components/schemas/AiOrderingEvalGuestTraceMessage'
+ *                         output:
+ *                           $ref: '#/components/schemas/AiOrderingEvalGuestTraceMessage'
  *                         error:
  *                           type: string
  *     AiOrderingEvalRunSuccessResponse:

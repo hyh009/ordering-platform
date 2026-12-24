@@ -6,6 +6,7 @@ import {
   toAiOrderingEvalRunSummaryDto,
 } from '@src/models/aiOrderingEval/mapper';
 import {
+  compactAiOrderingEvalGuestTrace,
   compactAiOrderingEvalTrace,
   emptyAiOrderingEvalStatusCounts,
 } from '@src/models/aiOrderingEval/model';
@@ -571,6 +572,10 @@ export class AiOrderingEvalRunService {
         : {}),
       finalOwnCart: record.finalOwnCart,
       ...(trace ? { trace } : {}),
+      simulatorTrace: compactAiOrderingEvalGuestTrace(
+        record.simulatorTrace,
+        record.brief,
+      ),
     };
   }
 }

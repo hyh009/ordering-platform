@@ -388,6 +388,7 @@ classDiagram
     string? stopReason
     SimulatorCartLine[] finalOwnCart
     AiOrderingEvalTraceRun[]? trace
+    AiOrderingEvalGuestTurnTrace[]? simulatorTrace
     Date? startedAt
     Date? finishedAt
   }

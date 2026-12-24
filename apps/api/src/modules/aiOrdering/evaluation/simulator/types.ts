@@ -30,8 +30,8 @@ export type SimulatorGoalStep = {
   kind: SimulatorStepKind;
   /**
    * The guest's own cart once this step is done, counting every step before it.
-   * Code accepts a proposal that fits any step's cart. Never shown to the
-   * simulator.
+   * For grading the final cart. Never shown to the simulator, and code does
+   * not use it to decide proposals: the guest does.
    */
   expectedCart?: SimulatorExpectedLine[];
 };
@@ -112,6 +112,37 @@ export type SimulatorModelCall = {
   error?: string;
 };
 
+/** Which of a proposal card's two buttons the guest pressed. */
+export type SimulatorDecision = 'accept' | 'reject';
+
+/** An answer to one choice on a proposal card, by id: what the service takes. */
+export type SimulatorResolvedChoice = {
+  operationId: string;
+  modifierId: string;
+  optionIds: string[];
+};
+
+/**
+ * One call the simulated guest's model made, shaped like an assistant call.
+ * A retry after an invalid reply is the next call, whose messages hold the
+ * first exchange.
+ */
+export type SimulatorGuestCall = {
+  /** 1-based within the turn. */
+  callNumber: number;
+  /** Everything the model was sent: the brief, the turn's prompt, any retry. */
+  messages: SimulatorTraceMessage[];
+  output?: SimulatorTraceMessage;
+  /** The provider error, when the call failed. */
+  error?: string;
+};
+
+/** The guest model's calls in one turn. Super admin only, like the assistant's. */
+export type SimulatorGuestTurnTrace = {
+  turnNumber: number;
+  calls: SimulatorGuestCall[];
+};
+
 /**
  * The model calls behind one assistant run.
  *
@@ -140,7 +171,12 @@ export type SimulatorAssistantPort = {
     options: SimulatorPortCallOptions,
   ): Promise<SimulatorSendResult>;
   decideProposal(
-    input: { proposalId: string; decision: 'accept' | 'reject' },
+    input: {
+      proposalId: string;
+      decision: SimulatorDecision;
+      /** Answers to choices on the card; meaningful on accept only. */
+      resolvedChoices?: SimulatorResolvedChoice[];
+    },
     options: SimulatorPortCallOptions,
   ): Promise<SimulatorDecideResult>;
   /**
@@ -150,12 +186,37 @@ export type SimulatorAssistantPort = {
   takeTrace?(): SimulatorModelCall[];
 };
 
+/** One `[PICK item > choice > option]` line, by the names the guest read. */
+export type SimulatorCardPick = {
+  item: string;
+  choice: string;
+  option: string;
+};
+
+/**
+ * The card markers a reply held, as written. Judged against the card on
+ * screen by code (card.ts), not here.
+ */
+export type SimulatorCardAction = {
+  /** Every `[ACCEPT]` / `[REJECT]` found, in order. One is valid. */
+  decisions: SimulatorDecision[];
+  picks: SimulatorCardPick[];
+  /** `[PICK ...]` lines that did not have item, choice and option parts. */
+  malformedPicks: string[];
+};
+
 /** One reply of the simulated guest, read from its plain text. */
 export type SimulatorReply = {
-  /** What the guest typed to the assistant; empty when it only leaves. */
+  /**
+   * What the guest typed to the assistant; empty when it only leaves or only
+   * accepts. Text beside [ACCEPT] is kept here but not sent; text beside
+   * [REJECT] is sent after the reject.
+   */
   message: string;
   /** The guest wrote the leave marker. */
   leaves: boolean;
+  /** Present when the reply held a card marker. */
+  card?: SimulatorCardAction;
 };
 
 /** A cart line the guest owns, as the record stores it. */
@@ -185,9 +246,10 @@ export type SimulatorTurnEvent =
   | {
       type: 'decision';
       proposalId: string;
-      decision: 'accept' | 'reject';
-      /** Why code rejected it. */
-      reason?: string;
+      /** What the guest chose on the card. */
+      decision: SimulatorDecision;
+      /** The choices the guest answered on the card, by id. */
+      resolvedChoices?: SimulatorResolvedChoice[];
       reply?: string;
       durationMs: number;
     }
@@ -240,6 +302,12 @@ export type SimulatorConversationRecord = {
   finalOwnCart: SimulatorCartLine[];
   /** Present when the port records model calls. Super admin only. */
   trace?: SimulatorAssistantRunTrace[];
+  /**
+   * The simulated guest's own model calls, per turn: always recorded. Every
+   * call opens with `brief` as its system message, so a stored copy points at
+   * the brief instead of repeating it. Super admin only.
+   */
+  simulatorTrace: SimulatorGuestTurnTrace[];
 };
 
 export type SimulatorRunOptions = {

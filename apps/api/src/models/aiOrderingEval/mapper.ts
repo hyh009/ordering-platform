@@ -102,5 +102,8 @@ export function toAiOrderingEvalConversationDetailDto(
     invalidOutputs: conversation.invalidOutputs,
     finalOwnCart: conversation.finalOwnCart,
     ...(conversation.trace ? { trace: conversation.trace } : {}),
+    ...(conversation.simulatorTrace
+      ? { simulatorTrace: conversation.simulatorTrace }
+      : {}),
   };
 }

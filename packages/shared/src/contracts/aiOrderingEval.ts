@@ -239,7 +239,16 @@ export type AiOrderingEvalTurnEventDto =
       type: 'simulator';
       /** The guest model's text as written, leave marker included. */
       raw: string;
-      reply: { message: string; leaves: boolean };
+      reply: {
+        message: string;
+        leaves: boolean;
+        /** The card markers the reply held, by the names the guest wrote. */
+        card?: {
+          decisions: ('accept' | 'reject')[];
+          picks: { item: string; choice: string; option: string }[];
+          malformedPicks: string[];
+        };
+      };
       attempts: number;
       durationMs: number;
     }
@@ -253,8 +262,14 @@ export type AiOrderingEvalTurnEventDto =
   | {
       type: 'decision';
       proposalId: string;
+      /** What the simulated guest chose on the proposal card. */
       decision: 'accept' | 'reject';
-      reason?: string;
+      /** The choices the guest answered on the card, by id. */
+      resolvedChoices?: {
+        operationId: string;
+        modifierId: string;
+        optionIds: string[];
+      }[];
       reply?: string;
       durationMs: number;
     }
@@ -304,6 +319,27 @@ export type AiOrderingEvalTraceRunDto = {
   }[];
 };
 
+/**
+ * One message of the simulated guest's model call. `ref: 'brief'` stands for
+ * the conversation's `brief`, which opens every call and is stored once.
+ */
+export type AiOrderingEvalGuestTraceMessageDto = {
+  role: string;
+  content?: string;
+  ref?: 'brief';
+};
+
+export type AiOrderingEvalGuestTraceTurnDto = {
+  turnNumber: number;
+  /** One per model call; a retry after an invalid reply is the next call. */
+  calls: {
+    callNumber: number;
+    messages: AiOrderingEvalGuestTraceMessageDto[];
+    output?: AiOrderingEvalGuestTraceMessageDto;
+    error?: string;
+  }[];
+};
+
 export type AiOrderingEvalConversationDetailDto =
   AiOrderingEvalConversationSummaryDto & {
     goal: AiOrderingEvalGoal;
@@ -324,6 +360,13 @@ export type AiOrderingEvalConversationDetailDto =
      * turns so a merchant-facing read can leave it out whole.
      */
     trace?: AiOrderingEvalTraceRunDto[];
+    /**
+     * The simulated guest's own model calls, per turn: prompt, output and
+     * retries. Super admin only, like `trace`. The menu is not in the guest's
+     * prompt (the run's `menu` holds it once); the brief that opens every call
+     * is `brief` above.
+     */
+    simulatorTrace?: AiOrderingEvalGuestTraceTurnDto[];
   };
 
 export type StartAiOrderingEvalRunSuccessResponse = ApiSuccessResponse<{
