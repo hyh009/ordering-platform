@@ -3,10 +3,14 @@ import {
   AiOrderingEvalRunMongoModel,
 } from '@src/models/aiOrderingEval/mongo';
 
-import type { AiOrderingEvalConversationStatus } from '@repo/shared';
+import type {
+  AiOrderingEvalConversationStatus,
+  AiOrderingEvalStopReason,
+} from '@repo/shared';
 import type {
   AiOrderingEvalConversationEntity,
   AiOrderingEvalConversationSummary,
+  AiOrderingEvalRunCounts,
   AiOrderingEvalRunEntity,
 } from '@src/models/aiOrderingEval/model';
 import type {
@@ -79,6 +83,7 @@ const summaryKeys = [
   'assistantRuns',
   'stopReason',
   'stopDetail',
+  'finalOwnCart',
   'error',
   'startedAt',
   'finishedAt',
@@ -234,9 +239,14 @@ export const aiOrderingEvalConversationMongoRepository: AiOrderingEvalConversati
         ],
       );
 
-      return docs.map((doc) =>
-        pick<AiOrderingEvalConversationSummary>(doc, summaryKeys),
-      );
+      return docs.map((doc) => {
+        const summary = pick<AiOrderingEvalConversationSummary>(
+          doc,
+          summaryKeys,
+        );
+
+        return { ...summary, finalOwnCart: summary.finalOwnCart ?? [] };
+      });
     },
 
     async findById({ runId, conversationId }) {
@@ -248,28 +258,39 @@ export const aiOrderingEvalConversationMongoRepository: AiOrderingEvalConversati
       return doc ? toConversationEntity(doc) : null;
     },
 
-    async countByStatus(runIds) {
+    async countByRun(runIds) {
       const rows = await AiOrderingEvalConversationMongoModel.aggregate<{
-        _id: { runId: string; status: AiOrderingEvalConversationStatus };
+        _id: {
+          runId: string;
+          status: AiOrderingEvalConversationStatus;
+          stopReason?: AiOrderingEvalStopReason | null;
+        };
         count: number;
       }>([
         { $match: { runId: { $in: runIds } } },
         {
           $group: {
-            _id: { runId: '$runId', status: '$status' },
+            _id: {
+              runId: '$runId',
+              status: '$status',
+              stopReason: '$stopReason',
+            },
             count: { $sum: 1 },
           },
         },
       ]);
-      const counts = new Map<
-        string,
-        Partial<Record<AiOrderingEvalConversationStatus, number>>
-      >();
+      const counts = new Map<string, AiOrderingEvalRunCounts>();
 
-      for (const row of rows) {
-        const forRun = counts.get(row._id.runId) ?? {};
-        forRun[row._id.status] = row.count;
-        counts.set(row._id.runId, forRun);
+      for (const { _id, count } of rows) {
+        const forRun = counts.get(_id.runId) ?? { status: {}, stopReason: {} };
+        forRun.status[_id.status] = (forRun.status[_id.status] ?? 0) + count;
+
+        if (_id.stopReason) {
+          forRun.stopReason[_id.stopReason] =
+            (forRun.stopReason[_id.stopReason] ?? 0) + count;
+        }
+
+        counts.set(_id.runId, forRun);
       }
 
       return counts;

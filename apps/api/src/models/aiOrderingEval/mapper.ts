@@ -1,23 +1,34 @@
 import { toAiOrderingPromptPreludeDtos } from '@src/models/aiOrdering/mapper';
 
 import type {
+  AiOrderingEvalCartGrade,
   AiOrderingEvalConversationDetailDto,
   AiOrderingEvalConversationSummaryDto,
+  AiOrderingEvalExpectedLineDto,
   AiOrderingEvalRunDetailDto,
   AiOrderingEvalRunSummaryDto,
+  LocalizedStringDto,
 } from '@repo/shared';
 import type {
   AiOrderingEvalConversationEntity,
   AiOrderingEvalConversationSummary,
   AiOrderingEvalRunEntity,
   AiOrderingEvalStatusCounts,
+  AiOrderingEvalStopReasonCounts,
 } from '@src/models/aiOrderingEval/model';
 
 const iso = (value: Date | undefined) => value?.toISOString();
 
+/** What a run summary holds that is worked out when it is read. */
+export type AiOrderingEvalRunReadFacts = {
+  counts: AiOrderingEvalStatusCounts;
+  stopReasonCounts: AiOrderingEvalStopReasonCounts;
+  storeName?: LocalizedStringDto | undefined;
+};
+
 export function toAiOrderingEvalRunSummaryDto(
   run: AiOrderingEvalRunEntity,
-  counts: AiOrderingEvalStatusCounts,
+  { counts, stopReasonCounts, storeName }: AiOrderingEvalRunReadFacts,
 ): AiOrderingEvalRunSummaryDto {
   const startedAt = iso(run.startedAt);
   const finishedAt = iso(run.finishedAt);
@@ -35,6 +46,8 @@ export function toAiOrderingEvalRunSummaryDto(
     ...(run.turnBudget !== undefined ? { turnBudget: run.turnBudget } : {}),
     goalCount: run.goals.length,
     counts: { ...counts },
+    stopReasonCounts: { ...stopReasonCounts },
+    ...(storeName ? { storeName: { ...storeName } } : {}),
     ...(run.rerunOfRunId ? { rerunOfRunId: run.rerunOfRunId } : {}),
     createdByUserId: run.createdByUserId,
     ...(run.error ? { error: run.error } : {}),
@@ -46,7 +59,8 @@ export function toAiOrderingEvalRunSummaryDto(
 }
 
 export function toAiOrderingEvalConversationSummaryDto(
-  conversation: AiOrderingEvalConversationSummary,
+  conversation: Omit<AiOrderingEvalConversationSummary, 'finalOwnCart'>,
+  cartGrade: AiOrderingEvalCartGrade,
 ): AiOrderingEvalConversationSummaryDto {
   const startedAt = iso(conversation.startedAt);
   const finishedAt = iso(conversation.finishedAt);
@@ -62,6 +76,7 @@ export function toAiOrderingEvalConversationSummaryDto(
     ...(conversation.stopDetail ? { stopDetail: conversation.stopDetail } : {}),
     assistantRuns: conversation.assistantRuns,
     turnCount: conversation.turnCount,
+    cartGrade,
     ...(conversation.error ? { error: conversation.error } : {}),
     ...(startedAt ? { startedAt } : {}),
     ...(finishedAt ? { finishedAt } : {}),
@@ -70,15 +85,20 @@ export function toAiOrderingEvalConversationSummaryDto(
 
 export function toAiOrderingEvalRunDetailDto(
   run: AiOrderingEvalRunEntity,
-  counts: AiOrderingEvalStatusCounts,
-  conversations: AiOrderingEvalConversationSummary[],
+  facts: AiOrderingEvalRunReadFacts,
+  conversations: {
+    conversation: AiOrderingEvalConversationSummary;
+    cartGrade: AiOrderingEvalCartGrade;
+  }[],
 ): AiOrderingEvalRunDetailDto {
   return {
-    ...toAiOrderingEvalRunSummaryDto(run, counts),
+    ...toAiOrderingEvalRunSummaryDto(run, facts),
     goals: run.goals,
     menu: run.menu,
     promptPreludes: toAiOrderingPromptPreludeDtos(run.promptPreludes),
-    conversations: conversations.map(toAiOrderingEvalConversationSummaryDto),
+    conversations: conversations.map(({ conversation, cartGrade }) =>
+      toAiOrderingEvalConversationSummaryDto(conversation, cartGrade),
+    ),
   };
 }
 
@@ -88,12 +108,16 @@ export function toAiOrderingEvalRunDetailDto(
  */
 export function toAiOrderingEvalConversationDetailDto(
   conversation: AiOrderingEvalConversationEntity,
+  grading: {
+    cartGrade: AiOrderingEvalCartGrade;
+    expectedFinalCart?: AiOrderingEvalExpectedLineDto[] | undefined;
+  },
 ): AiOrderingEvalConversationDetailDto {
   return {
-    ...toAiOrderingEvalConversationSummaryDto({
-      ...conversation,
-      turnCount: conversation.turns.length,
-    }),
+    ...toAiOrderingEvalConversationSummaryDto(
+      { ...conversation, turnCount: conversation.turns.length },
+      grading.cartGrade,
+    ),
     goal: conversation.goal,
     seed: conversation.goal.seed,
     models: { ...conversation.models },
@@ -101,6 +125,9 @@ export function toAiOrderingEvalConversationDetailDto(
     turns: conversation.turns,
     invalidOutputs: conversation.invalidOutputs,
     finalOwnCart: conversation.finalOwnCart,
+    ...(grading.expectedFinalCart
+      ? { expectedFinalCart: grading.expectedFinalCart }
+      : {}),
     ...(conversation.trace ? { trace: conversation.trace } : {}),
     ...(conversation.simulatorTrace
       ? { simulatorTrace: conversation.simulatorTrace }

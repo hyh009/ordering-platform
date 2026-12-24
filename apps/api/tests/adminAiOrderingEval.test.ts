@@ -137,7 +137,6 @@ const mocks = vi.hoisted(() => {
             trace: _trace,
             simulatorTrace: _simulatorTrace,
             invalidOutputs: _invalid,
-            finalOwnCart: _cart,
             brief: _brief,
             models: _models,
             ...rest
@@ -151,14 +150,26 @@ const mocks = vi.hoisted(() => {
       );
       return found ? copy(found) : null;
     },
-    async countByStatus(runIds) {
-      const counts = new Map<string, Record<string, number>>();
+    async countByRun(runIds) {
+      const counts = new Map<
+        string,
+        {
+          status: Record<string, number>;
+          stopReason: Record<string, number>;
+        }
+      >();
 
-      for (const conversation of conversations) {
-        if (runIds.includes(conversation.runId)) {
-          const forRun = counts.get(conversation.runId) ?? {};
-          forRun[conversation.status] = (forRun[conversation.status] ?? 0) + 1;
-          counts.set(conversation.runId, forRun);
+      for (const { runId, status, stopReason } of conversations) {
+        if (runIds.includes(runId)) {
+          const forRun = counts.get(runId) ?? { status: {}, stopReason: {} };
+          forRun.status[status] = (forRun.status[status] ?? 0) + 1;
+
+          if (stopReason) {
+            forRun.stopReason[stopReason] =
+              (forRun.stopReason[stopReason] ?? 0) + 1;
+          }
+
+          counts.set(runId, forRun);
         }
       }
 
@@ -213,6 +224,7 @@ const mocks = vi.hoisted(() => {
   };
 
   return {
+    findStores: vi.fn(),
     reset() {
       users = [];
       runs = [];
@@ -235,6 +247,10 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('@src/repositories/user/repository', () => ({
   userRepository: mocks.userRepository,
+}));
+
+vi.mock('@src/repositories/store/repository', () => ({
+  storeRepository: { findByIds: mocks.findStores },
 }));
 
 vi.mock('@src/repositories/aiOrderingEval/repository', () => ({
@@ -394,6 +410,7 @@ describe('admin AI ordering eval API', () => {
       products: AI_ORDERING_PRODUCT_FIXTURE,
       modifiers: AI_ORDERING_MODIFIER_FIXTURE,
     });
+    mocks.findStores.mockResolvedValue([AI_ORDERING_STORE_FIXTURE]);
   });
 
   afterEach(() => {
@@ -459,7 +476,26 @@ describe('admin AI ordering eval API', () => {
       status: 'finished',
       stopReason: 'done',
       assistantRuns: 2,
+      cartGrade: 'pass',
     });
+    expect(detail.body.data.run.stopReasonCounts).toEqual({ done: 1 });
+    expect(detail.body.data.run.storeName).toEqual(
+      AI_ORDERING_STORE_FIXTURE.profile.displayName,
+    );
+
+    const listed = await request(app).get(BASE).set('Authorization', admin());
+
+    expect(listed.body.data.runs[0]).toMatchObject({
+      stopReasonCounts: { done: 1 },
+      storeName: AI_ORDERING_STORE_FIXTURE.profile.displayName,
+    });
+
+    // A deleted store has no name; the run still reads.
+    mocks.findStores.mockResolvedValue([]);
+    const orphaned = await request(app).get(BASE).set('Authorization', admin());
+
+    expect(orphaned.status).toBe(200);
+    expect(orphaned.body.data.runs[0]).not.toHaveProperty('storeName');
 
     // Each finished turn was written as it happened, not only at the end.
     expect(mocks.conversationRepository.appendTurn).toHaveBeenCalledTimes(
@@ -474,6 +510,10 @@ describe('admin AI ordering eval API', () => {
     const record = conversation.body.data.conversation;
     expect(record.finalOwnCart).toEqual([
       expect.objectContaining({ productId: 'prod-rice', quantity: 1 }),
+    ]);
+    expect(record.cartGrade).toBe('pass');
+    expect(record.expectedFinalCart).toEqual([
+      { productId: 'prod-rice', quantity: 1, optionIds: [] },
     ]);
     expect(record.brief).toEqual(expect.any(String));
     expect(record.models).toEqual({
@@ -619,6 +659,17 @@ describe('admin AI ordering eval API', () => {
     });
     expect(mocks.conversations()[1]?.status).toBe('cancelled');
     expect(mocks.runs()[0]?.status).toBe('cancelled');
+
+    const detail = await request(app)
+      .get(`${BASE}/${runId}`)
+      .set('Authorization', admin());
+
+    expect(detail.body.data.run.stopReasonCounts).toEqual({ cancelled: 1 });
+    expect(
+      detail.body.data.run.conversations.map(
+        (conversation: { cartGrade: string }) => conversation.cartGrade,
+      ),
+    ).toEqual(['ungraded', 'ungraded']);
 
     const again = await request(app)
       .post(`${BASE}/${runId}/cancel`)

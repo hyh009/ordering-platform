@@ -61,6 +61,14 @@ export const storeMongoRepository = {
     return doc ? toStoreEntity(doc) : null;
   },
 
+  async findByIds(storeIds: string[]) {
+    const docs = await StoreMongoModel.find({ id: { $in: storeIds } })
+      .lean<StoreEntity[]>()
+      .exec();
+
+    return docs.map(toStoreEntity);
+  },
+
   async listByOrganization(input: ListStoresByOrganizationInput) {
     const filter = { organizationId: input.organizationId };
     const sort = { createdAt: 1 as const, id: 1 as const };

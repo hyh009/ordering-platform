@@ -137,17 +137,12 @@ export type AiOrderingEvalConversationEntity = {
 
 /**
  * A conversation as a run's list reads it: everything but the turns, the trace
- * and the other bulky fields, with the turns counted instead.
+ * and the other bulky fields, with the turns counted instead. The final cart
+ * stays, for grading.
  */
 export type AiOrderingEvalConversationSummary = Omit<
   AiOrderingEvalConversationEntity,
-  | 'turns'
-  | 'trace'
-  | 'simulatorTrace'
-  | 'invalidOutputs'
-  | 'finalOwnCart'
-  | 'brief'
-  | 'models'
+  'turns' | 'trace' | 'simulatorTrace' | 'invalidOutputs' | 'brief' | 'models'
 > & { turnCount: number };
 
 /**
@@ -246,6 +241,17 @@ export type AiOrderingEvalStatusCounts = Record<
   AiOrderingEvalConversationStatus,
   number
 >;
+
+/** A run's conversations by stop reason; those still going have none. */
+export type AiOrderingEvalStopReasonCounts = Partial<
+  Record<SimulatorStopReason, number>
+>;
+
+/** Both counts of one run's conversations, only the values present. */
+export type AiOrderingEvalRunCounts = {
+  status: Partial<AiOrderingEvalStatusCounts>;
+  stopReason: AiOrderingEvalStopReasonCounts;
+};
 
 export function emptyAiOrderingEvalStatusCounts(): AiOrderingEvalStatusCounts {
   return {
