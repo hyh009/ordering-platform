@@ -14,7 +14,6 @@ export type CatalogOption = CatalogModifier['options'][number];
 export type CatalogProduct = {
   id: string;
   name: string;
-  categoryName: string;
   isSoldOut: boolean;
   modifiers: CatalogModifier[];
   orderable: boolean;
@@ -91,7 +90,7 @@ export function createCatalog(
   const modifiers = new Map(menu.modifiers.map((m) => [m.id, m]));
   const byId = new Map<string, CatalogProduct>();
 
-  // A product can sit in several groups; the first one names its category.
+  // A product can sit in several groups; it is listed once.
   for (const group of menu.groups) {
     for (const product of group.products) {
       if (byId.has(product.id)) {
@@ -105,7 +104,6 @@ export function createCatalog(
       byId.set(product.id, {
         id: product.id,
         name: localizedName(product.name, locale) || product.id,
-        categoryName: localizedName(group.category?.name, locale),
         isSoldOut: product.isSoldOut,
         modifiers: own,
         orderable: !product.isSoldOut && own.every(canBeSatisfied),

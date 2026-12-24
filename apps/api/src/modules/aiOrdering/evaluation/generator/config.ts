@@ -171,20 +171,6 @@ export const generatorConfigSchema = z
           { value: 2, weight: 1 },
         ]),
     }),
-    /** Chinese measure words; `match` is looked for in product and category names. */
-    measureWords: z
-      .strictObject({
-        default: z.string().min(1).max(4).default('份'),
-        rules: z
-          .array(
-            z.strictObject({
-              match: z.string().min(1),
-              word: z.string().min(1).max(4),
-            }),
-          )
-          .default([]),
-      })
-      .default({ default: '份', rules: [] }),
     groups: z.array(groupSchema).default([]),
     constraints: z.array(constraintSchema).default([]),
     pinned: z.array(pinnedSchema).default([]),

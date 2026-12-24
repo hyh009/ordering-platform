@@ -8,7 +8,6 @@ import type { SupportedLocale } from '@repo/shared';
 export type ItemText = {
   name: string;
   quantity: number;
-  measure: string;
   /** Option names said up front. */
   options: string[];
 };
@@ -18,31 +17,16 @@ export type StepTemplates = {
   clear: string;
   replace(from: string, to: ItemText): string;
   remove(name: string): string;
-  changeQuantity(name: string, delta: number, measure: string): string;
-  setQuantity(name: string, quantity: number, measure: string): string;
+  changeQuantity(name: string, delta: number): string;
+  setQuantity(name: string, quantity: number): string;
   changeOption(name: string, modifier: string, option: string): string;
   questions: readonly ((name: string) => string)[];
   abandon: string;
 };
 
-const ZH_DIGITS = [
-  '',
-  '一',
-  '兩',
-  '三',
-  '四',
-  '五',
-  '六',
-  '七',
-  '八',
-  '九',
-  '十',
-];
-
-const zhCount = (quantity: number) => ZH_DIGITS[quantity] ?? String(quantity);
-
-const zhItem = ({ name, quantity, measure, options }: ItemText) =>
-  `${zhCount(quantity)}${measure}${name}${options.length ? `（${options.join('、')}）` : ''}`;
+/** No measure word: the menu has none, and the guest can pick its own. */
+const zhItem = ({ name, quantity, options }: ItemText) =>
+  `${name} x${quantity}${options.length ? `（${options.join('、')}）` : ''}`;
 
 const enItem = ({ name, quantity, options }: ItemText) =>
   `${quantity} x ${name}${options.length ? ` (${options.join(', ')})` : ''}`;
@@ -53,10 +37,9 @@ export const STEP_TEMPLATES: Record<SupportedLocale, StepTemplates> = {
     clear: '前面點的全部取消，重新點',
     replace: (from, to) => `把${from}換成${zhItem(to)}`,
     remove: (name) => `${name}不要了`,
-    changeQuantity: (name, delta, measure) =>
-      `${name}${delta > 0 ? '再加' : '少'}${zhCount(Math.abs(delta))}${measure}`,
-    setQuantity: (name, quantity, measure) =>
-      `${name}改成${zhCount(quantity)}${measure}`,
+    changeQuantity: (name, delta) =>
+      `${name}的數量${delta > 0 ? '加' : '減'}${Math.abs(delta)}`,
+    setQuantity: (name, quantity) => `${name}的數量改成${quantity}`,
     changeOption: (name, modifier, option) =>
       `${name}的${modifier}改成${option}`,
     questions: [

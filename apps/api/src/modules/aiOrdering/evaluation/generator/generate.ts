@@ -128,18 +128,6 @@ function turnLimit(
   );
 }
 
-function measureFor(config: GeneratorConfig, product: CatalogProduct): string {
-  const { rules } = config.measureWords;
-
-  return (
-    rules.find(
-      (rule) =>
-        product.name.includes(rule.match) ||
-        product.categoryName.includes(rule.match),
-    )?.word ?? config.measureWords.default
-  );
-}
-
 /** Takes the least-used products, and counts them as used. */
 function takeProducts(
   random: Random,
@@ -200,7 +188,6 @@ function renderSteps(
     return {
       name: line.product.name,
       quantity: line.quantity,
-      measure: measureFor(config, line.product),
       options,
     };
   };
@@ -213,7 +200,6 @@ function renderSteps(
     }
 
     const { name } = event.line.product;
-    const measure = measureFor(config, event.line.product);
 
     switch (event.type) {
       case 'order':
@@ -238,13 +224,13 @@ function renderSteps(
         return { text: templates.remove(name), kind: 'landmine', expectedCart };
       case 'changeQuantity':
         return {
-          text: templates.changeQuantity(name, event.delta, measure),
+          text: templates.changeQuantity(name, event.delta),
           kind: 'landmine',
           expectedCart,
         };
       case 'setQuantity':
         return {
-          text: templates.setQuantity(name, event.quantity, measure),
+          text: templates.setQuantity(name, event.quantity),
           kind: 'landmine',
           expectedCart,
         };

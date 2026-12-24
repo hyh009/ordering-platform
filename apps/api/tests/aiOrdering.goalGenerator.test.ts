@@ -299,7 +299,7 @@ describe('AI ordering goal generator', () => {
 
       for (const goal of goals) {
         expect(goal.steps).toHaveLength(1);
-        expect(goal.steps[0]!.text).toContain('點12');
+        expect(goal.steps[0]!.text).toContain(' x12');
         expect(carts(goal)[0]!.map((line) => line.quantity)).toEqual([12, 12]);
       }
     });
@@ -574,7 +574,7 @@ describe('AI ordering goal generator', () => {
     it('setQuantity sets the quantity', () => {
       for (const { after, step } of run({ op: 'setQuantity', value: 5 })) {
         expect(after.at(-1)!.quantity).toBe(5);
-        expect(step.text).toContain('五');
+        expect(step.text).toContain('改成5');
       }
     });
 

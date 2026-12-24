@@ -18,19 +18,6 @@
       { "value": 6, "weight": 3 }
     ]
   },
-  "measureWords": {
-    "default": "份",
-    "rules": [
-      { "match": "白飯", "word": "碗" },
-      { "match": "啤酒", "word": "瓶" },
-      { "match": "湯", "word": "碗" },
-      { "match": "豆漿", "word": "杯" },
-      { "match": "奶茶", "word": "杯" },
-      { "match": "紅茶", "word": "杯" },
-      { "match": "咖啡", "word": "杯" },
-      { "match": "飲料", "word": "杯" }
-    ]
-  },
   "groups": [
     {
       "id": "end",
