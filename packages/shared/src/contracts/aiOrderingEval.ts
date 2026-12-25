@@ -167,8 +167,10 @@ export const aiOrderingEvalStopReasons = [
 ] as const;
 
 /**
- * Whether a conversation's final cart matched what its goal expected.
- * `ungraded` when it did not finish or the goal does not say what to expect.
+ * Whether a conversation's final cart matched what its goal expected. Only a
+ * finished conversation whose goal says what to expect is graded: stop reason
+ * `done` compares the carts, `stalled` and `budget_exceeded` are `fail`, and
+ * any other reason, or none, is `ungraded`.
  */
 export const aiOrderingEvalCartGrades = ['pass', 'fail', 'ungraded'] as const;
 

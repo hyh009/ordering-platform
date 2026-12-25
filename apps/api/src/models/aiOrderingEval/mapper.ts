@@ -4,7 +4,6 @@ import type {
   AiOrderingEvalCartGrade,
   AiOrderingEvalConversationDetailDto,
   AiOrderingEvalConversationSummaryDto,
-  AiOrderingEvalExpectedLineDto,
   AiOrderingEvalRunDetailDto,
   AiOrderingEvalRunSummaryDto,
   LocalizedStringDto,
@@ -16,6 +15,7 @@ import type {
   AiOrderingEvalStatusCounts,
   AiOrderingEvalStopReasonCounts,
 } from '@src/models/aiOrderingEval/model';
+import type { SimulatorExpectedLine } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
 const iso = (value: Date | undefined) => value?.toISOString();
 
@@ -110,7 +110,7 @@ export function toAiOrderingEvalConversationDetailDto(
   conversation: AiOrderingEvalConversationEntity,
   grading: {
     cartGrade: AiOrderingEvalCartGrade;
-    expectedFinalCart?: AiOrderingEvalExpectedLineDto[] | undefined;
+    expectedFinalCart?: Required<SimulatorExpectedLine>[] | undefined;
   },
 ): AiOrderingEvalConversationDetailDto {
   return {
@@ -126,7 +126,13 @@ export function toAiOrderingEvalConversationDetailDto(
     invalidOutputs: conversation.invalidOutputs,
     finalOwnCart: conversation.finalOwnCart,
     ...(grading.expectedFinalCart
-      ? { expectedFinalCart: grading.expectedFinalCart }
+      ? {
+          expectedFinalCart: grading.expectedFinalCart.map((line) => ({
+            productId: line.productId,
+            quantity: line.quantity,
+            optionIds: [...line.optionIds],
+          })),
+        }
       : {}),
     ...(conversation.trace ? { trace: conversation.trace } : {}),
     ...(conversation.simulatorTrace

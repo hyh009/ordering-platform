@@ -269,7 +269,7 @@ router.use(requireAuth, requireSuperAdmin());
  *         cartGrade:
  *           type: string
  *           enum: [pass, fail, ungraded]
- *           description: The final cart against the goal's expected cart, computed when read. `ungraded` unless the conversation finished and the goal says what to expect.
+ *           description: The final cart against the goal's expected cart, computed when read. Only a finished conversation whose goal says what to expect is graded. Stop reason `done` compares the carts; `stalled` and `budget_exceeded` are `fail`; any other reason, or none, is `ungraded`.
  *         error:
  *           type: string
  *         startedAt:

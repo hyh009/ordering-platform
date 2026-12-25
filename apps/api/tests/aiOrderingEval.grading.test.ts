@@ -45,7 +45,15 @@ const grade = (
   steps: SimulatorGoalStep[],
   finalOwnCart: SimulatorCartLine[],
   status: Parameters<typeof gradeFinalCart>[0]['status'] = 'finished',
-) => gradeFinalCart({ status, goal: goal({ steps }), menu, finalOwnCart });
+  stopReason: Parameters<typeof gradeFinalCart>[0]['stopReason'] = 'done',
+) =>
+  gradeFinalCart({
+    status,
+    stopReason,
+    goal: goal({ steps }),
+    menu,
+    finalOwnCart,
+  });
 
 describe('expectedFinalCart', () => {
   it('takes the last step that has one, with option defaults resolved', () => {
@@ -88,6 +96,18 @@ describe('expectedFinalCart', () => {
     expect(
       expectedFinalCart(
         goal({ steps: [step('order'), step('order', [])] }),
+        menu,
+      ),
+    ).toEqual([]);
+  });
+
+  it('is empty when an abandoning guest ends without stating a cart', () => {
+    expect(
+      expectedFinalCart(
+        goal({
+          endType: 'abandon',
+          steps: [step('order', [rice(1)]), step('end')],
+        }),
         menu,
       ),
     ).toEqual([]);
@@ -157,6 +177,38 @@ describe('gradeFinalCart', () => {
     expect(
       grade([step('order', [rice(1)])], [line('prod-rice', 1)], status),
     ).toBe('ungraded');
+  });
+
+  it.each([
+    ['done', 'pass'],
+    ['stalled', 'fail'],
+    ['budget_exceeded', 'fail'],
+    ['assistant_error', 'ungraded'],
+    ['simulator_error', 'ungraded'],
+    ['timeout', 'ungraded'],
+    ['sim_format_error', 'ungraded'],
+    ['cancelled', 'ungraded'],
+    ['error', 'ungraded'],
+    [undefined, 'ungraded'],
+  ] as const)(
+    'grades a matching cart stopped by %s as %s',
+    (reason, result) => {
+      expect(
+        gradeFinalCart({
+          status: 'finished',
+          stopReason: reason,
+          goal: goal({ steps: [step('order', [rice(1)])] }),
+          menu,
+          finalOwnCart: [line('prod-rice', 1)],
+        }),
+      ).toBe(result);
+    },
+  );
+
+  it('does not pass an empty-cart goal the assistant crashed on', () => {
+    expect(grade([step('order', [])], [], 'finished', 'assistant_error')).toBe(
+      'ungraded',
+    );
   });
 
   it('leaves a goal without an expected cart ungraded', () => {
