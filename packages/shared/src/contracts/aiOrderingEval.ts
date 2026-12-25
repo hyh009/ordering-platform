@@ -111,10 +111,6 @@ export const generateAiOrderingEvalGoalsRequestSchema = z.object({
   count: z.number().int().min(1).max(100).default(20),
 });
 
-export const aiOrderingEvalGoalStoreParamsSchema = z.object({
-  storeId: evalIdSchema,
-});
-
 export const aiOrderingEvalRunParamsSchema = z.object({
   runId: evalIdSchema,
 });
@@ -182,9 +178,6 @@ export type AiOrderingEvalGoalTemplate =
   (typeof aiOrderingEvalGoalTemplates)[number];
 export type GenerateAiOrderingEvalGoalsRequest = z.infer<
   typeof generateAiOrderingEvalGoalsRequestSchema
->;
-export type AiOrderingEvalGoalStoreParams = z.infer<
-  typeof aiOrderingEvalGoalStoreParamsSchema
 >;
 export type AiOrderingEvalConversationParams = z.infer<
   typeof aiOrderingEvalConversationParamsSchema
@@ -422,11 +415,6 @@ export type AiOrderingEvalGoalCoverageDto = {
 export type GenerateAiOrderingEvalGoalsSuccessResponse = ApiSuccessResponse<{
   goals: AiOrderingEvalGoal[];
   coverage: AiOrderingEvalGoalCoverageDto;
-}>;
-
-export type GetAiOrderingEvalGoalStoreSuccessResponse = ApiSuccessResponse<{
-  /** Whether a sold-out goal can be drawn for the store. */
-  hasSoldOut: boolean;
 }>;
 
 export type StartAiOrderingEvalRunSuccessResponse = ApiSuccessResponse<{

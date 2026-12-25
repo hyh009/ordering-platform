@@ -38,7 +38,6 @@ import type {
   AiOrderingOperation,
   GenerateAiOrderingEvalGoalsRequest,
   GenerateAiOrderingEvalGoalsSuccessResponse,
-  GetAiOrderingEvalGoalStoreSuccessResponse,
   PublicMenuDto,
   SupportedLocale,
 } from '@repo/shared';
@@ -161,15 +160,6 @@ export class AiOrderingEvalService {
     const { goals, coverage } = generateGoals(config, menu);
 
     return { goals, coverage };
-  }
-
-  /** Whether the store's menu has anything a sold-out goal could ask for. */
-  public async readStoreSoldOut(
-    storeId: string,
-  ): Promise<GetAiOrderingEvalGoalStoreSuccessResponse['data']> {
-    const { menu } = await this.loadStoreSnapshot(storeId);
-
-    return { hasSoldOut: hasSoldOut(menu) };
   }
 
   /**
