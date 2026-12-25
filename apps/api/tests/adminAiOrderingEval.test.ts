@@ -914,47 +914,23 @@ describe('admin AI ordering eval API', () => {
       expect(resolveModels).not.toHaveBeenCalled();
     });
 
-    it('says whether the store has anything sold out', async () => {
-      const read = () =>
-        request(app)
-          .get(`${GOALS}/stores/${storeId}/sold-out`)
-          .set('Authorization', admin());
-
-      expect((await read()).body.data).toEqual({ hasSoldOut: true });
-
-      useMenu(inStockMenu);
-
-      expect((await read()).body.data).toEqual({ hasSoldOut: false });
-    });
-
     it('answers 404 for a store that does not exist', async () => {
       vi.restoreAllMocks();
       vi.spyOn(storeRepository, 'findById').mockResolvedValue(null);
 
-      const generated = await generate();
-      const soldOut = await request(app)
-        .get(`${GOALS}/stores/${storeId}/sold-out`)
-        .set('Authorization', admin());
+      const response = await generate();
 
-      for (const response of [generated, soldOut]) {
-        expect(response.status).toBe(404);
-        expect(response.body.code).toBe('STORE_NOT_FOUND');
-      }
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe('STORE_NOT_FOUND');
     });
 
     it('refuses anyone who is not a platform super admin', async () => {
-      const merchant = token('user-merchant', false);
-
-      const generated = await request(app)
+      const response = await request(app)
         .post(GOALS)
-        .set('Authorization', merchant)
+        .set('Authorization', token('user-merchant', false))
         .send({ storeId, template: 'small_orders' });
-      const soldOut = await request(app)
-        .get(`${GOALS}/stores/${storeId}/sold-out`)
-        .set('Authorization', merchant);
 
-      expect(generated.status).toBe(403);
-      expect(soldOut.status).toBe(403);
+      expect(response.status).toBe(403);
     });
   });
 });

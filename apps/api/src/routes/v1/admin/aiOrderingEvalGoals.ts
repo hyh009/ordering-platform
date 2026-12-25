@@ -1,17 +1,12 @@
-import {
-  aiOrderingEvalGoalStoreParamsSchema,
-  generateAiOrderingEvalGoalsRequestSchema,
-} from '@repo/shared';
+import { generateAiOrderingEvalGoalsRequestSchema } from '@repo/shared';
 import { requireAuth, requireSuperAdmin } from '@src/middlewares/auth';
 import { validate } from '@src/middlewares/validate';
 import { aiOrderingEvalService } from '@src/services/aiOrderingEval.service';
 import { Router } from 'express';
 
 import type {
-  AiOrderingEvalGoalStoreParams,
   GenerateAiOrderingEvalGoalsRequest,
   GenerateAiOrderingEvalGoalsSuccessResponse,
-  GetAiOrderingEvalGoalStoreSuccessResponse,
 } from '@repo/shared';
 
 /**
@@ -184,86 +179,5 @@ router.post<
 
   res.json({ status: 'success', data });
 });
-
-/**
- * @openapi
- * /v1/admin/ai-ordering/eval-goals/stores/{storeId}/sold-out:
- *   get:
- *     tags:
- *       - Admin / AI Ordering
- *     summary: Read whether a store has anything sold out
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: storeId
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: Whether sold-out goals can be drawn for the store
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 status:
- *                   type: string
- *                   example: success
- *                 data:
- *                   type: object
- *                   required: [hasSoldOut]
- *                   properties:
- *                     hasSoldOut:
- *                       type: boolean
- *       400:
- *         description: "`VALIDATION_ERROR`: invalid `storeId`"
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/ValidationErrorResponse'
- *             examples:
- *               validationError:
- *                 value:
- *                   status: error
- *                   statusCode: 400
- *                   code: VALIDATION_ERROR
- *                   message: Invalid request body
- *                   details:
- *                     - path: storeId
- *                       message: "Too big: expected string to have <=120 characters"
- *       401:
- *         $ref: '#/components/responses/AdminUnauthorized'
- *       403:
- *         $ref: '#/components/responses/AdminForbidden'
- *       404:
- *         description: "`STORE_NOT_FOUND`: no such store, or the store is not active"
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/ErrorResponse'
- *             examples:
- *               storeNotFound:
- *                 value:
- *                   status: error
- *                   statusCode: 404
- *                   code: STORE_NOT_FOUND
- *                   message: Store not found
- */
-router.get<
-  AiOrderingEvalGoalStoreParams,
-  GetAiOrderingEvalGoalStoreSuccessResponse
->(
-  '/stores/:storeId/sold-out',
-  validate(aiOrderingEvalGoalStoreParamsSchema, 'params'),
-  async (req, res) => {
-    const data = await aiOrderingEvalService.readStoreSoldOut(
-      req.params.storeId,
-    );
-
-    res.json({ status: 'success', data });
-  },
-);
 
 export default router;
