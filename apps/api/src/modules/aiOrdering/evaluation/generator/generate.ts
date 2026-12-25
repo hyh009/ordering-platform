@@ -8,7 +8,6 @@ import {
   isChangeable,
 } from '@src/modules/aiOrdering/evaluation/generator/catalog';
 import {
-  AI_ORDERING_EVAL_FEATURES,
   generatorConfigSchema,
   hashGeneratorConfig,
 } from '@src/modules/aiOrdering/evaluation/generator/config';
@@ -32,7 +31,6 @@ import {
   createGroupPicker,
   draftOps,
   groupOrder,
-  productPool,
 } from '@src/modules/aiOrdering/evaluation/generator/rules';
 import { STEP_TEMPLATES } from '@src/modules/aiOrdering/evaluation/generator/text';
 import { createSeededRandom } from '@src/modules/aiOrdering/evaluation/simulator/brief';
@@ -45,7 +43,6 @@ import type {
 import type {
   GeneratorConfig,
   GeneratorConfigInput,
-  GeneratorFeature,
   GeneratorPinned,
 } from '@src/modules/aiOrdering/evaluation/generator/config';
 import type { Random } from '@src/modules/aiOrdering/evaluation/generator/draw';
@@ -95,7 +92,6 @@ export type GeneratorCoverage = {
   }[];
   neverPicked: { id: string; name: string }[];
   unorderable: { id: string; name: string }[];
-  missingFeatures: GeneratorFeature[];
 };
 
 export type GeneratedBatch = {
@@ -339,7 +335,6 @@ function createSampler(
       tone: draft.settings.tone ?? 'polite',
       options: draft.settings.options ?? 'say_all',
     };
-    const pool = productPool(config, catalog, draft.picked);
     const rules = draft.picked.map((p) => p.rule.id);
     const base = {
       id,
@@ -352,7 +347,7 @@ function createSampler(
 
     if (!hasLines) {
       // Asking about a product orders nothing, so it does not use it up.
-      const product = pickOne(random, pool.length ? pool : catalog.orderable);
+      const product = pickOne(random, catalog.orderable);
 
       return {
         ...base,
@@ -379,7 +374,9 @@ function createSampler(
             (t) => usage.soldOut.get(t.key) ?? 0,
           )[0]!
         : undefined;
-    const available = pool.filter((p) => p.id !== soldOut?.product.id);
+    const available = catalog.orderable.filter(
+      (p) => p.id !== soldOut?.product.id,
+    );
     const count = Math.min(draft.lines!, available.length);
     const pending = new Map<string, number>();
 
@@ -617,9 +614,6 @@ export function generateGoals(
     optionPairs: [],
     neverPicked: [],
     unorderable: [],
-    missingFeatures: AI_ORDERING_EVAL_FEATURES.filter(
-      (feature) => !catalog.features.has(feature),
-    ),
   };
   const goals: SimulatorGoal[] = [];
   const pinned: PinnedCheck[] = [];

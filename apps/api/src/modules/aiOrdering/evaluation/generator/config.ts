@@ -8,17 +8,6 @@ import { createHash } from 'node:crypto';
 import { aiOrderingEvalEndTypes, supportedLocales } from '@repo/shared';
 import { z } from 'zod';
 
-export const AI_ORDERING_EVAL_FEATURES = [
-  'required_modifier',
-  'multi_select',
-  'no_modifiers',
-  'similar_name',
-  'sold_out_product',
-  'sold_out_option',
-] as const;
-
-export type GeneratorFeature = (typeof AI_ORDERING_EVAL_FEATURES)[number];
-
 /** An order of this many lines still fits the goal's step and cart limits. */
 const MAX_LINES = 25;
 
@@ -73,10 +62,6 @@ const ruleSettingsSchema = z.strictObject({
 const ruleSchema = z.strictObject({
   id: idSchema,
   weight: weightSchema.default(1),
-  /** `feature:<id>` the menu must have for the rule to be picked. */
-  requires: z
-    .array(z.enum(AI_ORDERING_EVAL_FEATURES.map((f) => `feature:${f}`)))
-    .optional(),
   set: ruleSettingsSchema.optional(),
   ops: z.array(opSchema).max(3).optional(),
 });
@@ -214,18 +199,7 @@ export const generatorConfigSchema = z
     ]);
 
     for (const target of targets) {
-      if (target.startsWith('feature:')) {
-        const feature = target.slice('feature:'.length);
-
-        if (
-          !(AI_ORDERING_EVAL_FEATURES as readonly string[]).includes(feature)
-        ) {
-          ctx.addIssue({
-            code: 'custom',
-            message: `Unknown feature in a constraint: ${target}`,
-          });
-        }
-      } else if (
+      if (
         !config.groups.some((group) =>
           group.rules.some((rule) => matchesRule(target, group.id, rule.id)),
         )
@@ -233,18 +207,6 @@ export const generatorConfigSchema = z
         ctx.addIssue({
           code: 'custom',
           message: `Constraint target matches no rule: ${target}`,
-        });
-      }
-    }
-
-    for (const constraint of config.constraints) {
-      if (
-        constraint.when.startsWith('feature:') &&
-        constraint.excludes.some((target) => target.startsWith('feature:'))
-      ) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'A constraint cannot exclude a feature from a feature.',
         });
       }
     }

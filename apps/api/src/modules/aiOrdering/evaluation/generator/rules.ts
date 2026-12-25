@@ -7,13 +7,9 @@ import {
   weightedOne,
 } from '@src/modules/aiOrdering/evaluation/generator/draw';
 
-import type {
-  Catalog,
-  CatalogProduct,
-} from '@src/modules/aiOrdering/evaluation/generator/catalog';
+import type { Catalog } from '@src/modules/aiOrdering/evaluation/generator/catalog';
 import type {
   GeneratorConfig,
-  GeneratorFeature,
   GeneratorGroup,
   GeneratorOp,
   GeneratorRule,
@@ -43,12 +39,10 @@ export function draftOps(picked: PickedRule[]): GeneratorOp[] {
 function excludedBy(
   config: GeneratorConfig,
   a: PickedRule,
-  b: string | PickedRule,
+  b: PickedRule,
 ): boolean {
-  const matches = (target: string, value: string | PickedRule) =>
-    typeof value === 'string'
-      ? target === `feature:${value}`
-      : matchesRule(target, value.group.id, value.rule.id);
+  const matches = (target: string, { group, rule }: PickedRule) =>
+    matchesRule(target, group.id, rule.id);
 
   return config.constraints.some(
     ({ when, excludes }) =>
@@ -57,25 +51,8 @@ function excludedBy(
   );
 }
 
-/** Orderable products the picked rules allow. */
-export function productPool(
-  config: GeneratorConfig,
-  catalog: Catalog,
-  picked: PickedRule[],
-): CatalogProduct[] {
-  return catalog.orderable.filter(
-    (product) =>
-      !picked.some((rule) =>
-        [...product.features].some((feature) =>
-          excludedBy(config, rule, feature),
-        ),
-      ),
-  );
-}
-
 function canApplyOps(
-  catalog: Catalog,
-  pool: CatalogProduct[],
+  { orderable }: Catalog,
   lines: number,
   ops: GeneratorOp[],
 ): boolean {
@@ -87,7 +64,7 @@ function canApplyOps(
     (op) => op.op === 'removeItem' || op.op === 'clearAndRestart',
   ).length;
   const replacements = ops.filter((op) => op.op === 'replaceItem').length;
-  const count = Math.min(lines, pool.length);
+  const count = Math.min(lines, orderable.length);
 
   return (
     count >= 1 &&
@@ -96,9 +73,9 @@ function canApplyOps(
     count >= ops.filter((op) => op.op === 'setQuantity' && op.from).length &&
     // Every line one step, every op one, and room for a sold-out try and an end.
     count + ops.length + 2 <= MAX_STEPS &&
-    (replacements === 0 || pool.length >= count + replacements) &&
+    (replacements === 0 || orderable.length >= count + replacements) &&
     (!ops.some((op) => op.op === 'changeOption') ||
-      pool.some((product) => product.modifiers.some(isChangeable)))
+      orderable.some((product) => product.modifiers.some(isChangeable)))
   );
 }
 
@@ -121,20 +98,11 @@ function isEligible(
     Object.assign(settings, { [knob]: value });
   }
 
-  if (
-    rule.requires?.some(
-      (target) =>
-        !catalog.features.has(
-          target.slice('feature:'.length) as GeneratorFeature,
-        ),
-    ) ||
-    draft.picked.some((other) => excludedBy(config, candidate, other))
-  ) {
+  if (draft.picked.some((other) => excludedBy(config, candidate, other))) {
     return false;
   }
 
-  const picked = [...draft.picked, candidate];
-  const ops = draftOps(picked);
+  const ops = draftOps([...draft.picked, candidate]);
 
   // A disruption means "after this item", so it needs one item per message.
   if (ops.length && settings.delivery === 'all_at_once') {
@@ -145,20 +113,18 @@ function isEligible(
     return ops.length === 0 && catalog.orderable.length > 0;
   }
 
-  const pool = productPool(config, catalog, picked);
-
   if (settings.endType === 'sold_out' && catalog.soldOutTargets.length === 0) {
     return false;
   }
 
   // A sold-out goal can do without real lines; the others cannot.
-  if (pool.length === 0 && settings.endType !== 'sold_out') {
+  if (catalog.orderable.length === 0 && settings.endType !== 'sold_out') {
     return false;
   }
 
   return draft.lines === undefined
     ? true
-    : canApplyOps(catalog, pool, draft.lines, ops);
+    : canApplyOps(catalog, draft.lines, ops);
 }
 
 export type GroupPicker = (

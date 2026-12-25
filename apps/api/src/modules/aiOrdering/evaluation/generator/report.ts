@@ -64,7 +64,6 @@ export function formatBatch(batch: GeneratedBatch): string {
     ),
     `  products never picked: ${names(coverage.neverPicked)}`,
     `  cannot be ordered: ${names(coverage.unorderable)}`,
-    `  features the menu lacks: ${coverage.missingFeatures.join(', ') || '(none)'}`,
   );
 
   if (pinned.length) {
