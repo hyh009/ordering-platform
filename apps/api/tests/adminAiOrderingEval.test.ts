@@ -24,7 +24,11 @@ import {
 } from '../src/modules/aiOrdering/evaluation/fixture.js';
 import { toGeminiToolSchema } from '../src/modules/aiOrdering/runtime/geminiSchema.js';
 import { AI_ORDERING_V1_2026_09_30 } from '../src/modules/aiOrdering/versions/index.js';
-import { aiOrderingEvalService } from '../src/services/aiOrderingEval.service.js';
+import { storeRepository } from '../src/repositories/store/repository.js';
+import {
+  aiOrderingEvalService,
+  createAiOrderingEvalService,
+} from '../src/services/aiOrderingEval.service.js';
 import { aiOrderingEvalRunService } from '../src/services/aiOrderingEvalRun.service.js';
 
 import type {
@@ -38,6 +42,7 @@ import type {
   AiOrderingEvalConversationRepository,
   AiOrderingEvalRunRepository,
 } from '../src/repositories/aiOrderingEval/repository.js';
+import type { AiOrderingEvalGoal, PublicMenuDto } from '@repo/shared';
 
 type TestUser = {
   id: string;
@@ -239,6 +244,7 @@ vi.mock('@src/repositories/aiOrderingEval/repository', () => ({
 
 const app = createApp();
 const BASE = '/api/v1/admin/ai-ordering/eval-runs';
+const GOALS = '/api/v1/admin/ai-ordering/eval-goals';
 
 function token(userId: string, isSuperAdmin: boolean) {
   return `Bearer ${sign(
@@ -367,7 +373,7 @@ async function waitForRun(runId: string, status: string) {
   );
 }
 
-describe('admin AI ordering eval runs API', () => {
+describe('admin AI ordering eval API', () => {
   beforeEach(() => {
     mocks.reset();
     mocks.addUser({
@@ -701,5 +707,254 @@ describe('admin AI ordering eval runs API', () => {
 
     expect(response.status).toBe(404);
     expect(response.body.code).toBe('AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND');
+  });
+
+  describe('generating goals', () => {
+    const storeId = AI_ORDERING_STORE_FIXTURE.id;
+
+    /** The fixture menu with everything back in stock. */
+    const inStockMenu = {
+      ...AI_ORDERING_MENU_FIXTURE,
+      groups: AI_ORDERING_MENU_FIXTURE.groups.map((group) => ({
+        ...group,
+        products: group.products.map((product) => ({
+          ...product,
+          isSoldOut: false,
+        })),
+      })),
+      modifiers: AI_ORDERING_MENU_FIXTURE.modifiers.map((modifier) => ({
+        ...modifier,
+        options: modifier.options.map((option) => ({
+          ...option,
+          isSoldOut: false,
+        })),
+      })),
+    };
+
+    function useMenu(menu: PublicMenuDto) {
+      vi.spyOn(aiOrderingEvalService, 'loadStoreSnapshot').mockResolvedValue({
+        store: AI_ORDERING_STORE_FIXTURE,
+        menu,
+        products: AI_ORDERING_PRODUCT_FIXTURE,
+        modifiers: AI_ORDERING_MODIFIER_FIXTURE,
+      });
+    }
+
+    const generate = (body: Record<string, unknown> = {}) =>
+      request(app)
+        .post(GOALS)
+        .set('Authorization', admin())
+        .send({ storeId, template: 'small_orders', ...body });
+
+    async function generatedGoals(
+      body: Record<string, unknown> = {},
+    ): Promise<AiOrderingEvalGoal[]> {
+      const response = await generate(body);
+
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return response.body.data.goals;
+    }
+
+    const soldOutGoals = (goals: AiOrderingEvalGoal[]) =>
+      goals.filter((candidate) => candidate.endType === 'sold_out');
+
+    const lineCount = (goals: AiOrderingEvalGoal[]) =>
+      goals.reduce(
+        (sum, candidate) =>
+          sum +
+          Math.max(
+            0,
+            ...candidate.steps.map((step) => step.expectedCart?.length ?? 0),
+          ),
+        0,
+      );
+
+    it('returns goals the start endpoint accepts as they are', async () => {
+      // The guest hangs, so the started run is there to cancel.
+      useModels(fakeRuntime([]), scriptedGuest([{ hang: true }]).model);
+      const goals = await generatedGoals({
+        template: 'large_orders',
+        count: 100,
+      });
+
+      expect(goals).toHaveLength(100);
+      expect(new Set(goals.map((candidate) => candidate.id)).size).toBe(100);
+
+      const start = await request(app)
+        .post(BASE)
+        .set('Authorization', admin())
+        .send({ storeId, goals });
+
+      expect(start.status, JSON.stringify(start.body)).toBe(202);
+      expect(mocks.runs()[0]?.goals).toEqual(goals);
+
+      await vi.waitFor(() => {
+        expect(mocks.conversations()[0]?.status).toBe('running');
+      });
+      await request(app)
+        .post(`${BASE}/${start.body.data.run.id}/cancel`)
+        .set('Authorization', admin());
+      await vi.waitFor(() => {
+        expect(mocks.conversations()[0]?.status).toBe('cancelled');
+      });
+    });
+
+    it('returns the coverage with the goals', async () => {
+      const response = await generate({ count: 10 });
+
+      expect(response.body.data.coverage).toMatchObject({
+        sampled: 10,
+        skipped: 0,
+      });
+    });
+
+    it('draws 20 goals unless a count is given', async () => {
+      await expect(generatedGoals()).resolves.toHaveLength(20);
+      await expect(generatedGoals({ count: 7 })).resolves.toHaveLength(7);
+    });
+
+    it.each([
+      { count: 0 },
+      { count: 101 },
+      { count: 1.5 },
+      { template: 'medium_orders' },
+      { includeSoldOut: 'no' },
+      { storeId: '' },
+    ])('refuses %o', async (body) => {
+      const response = await generate(body);
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('draws sold-out goals by default, at the weight of the template', async () => {
+      const goals = await generatedGoals({ count: 100 });
+
+      expect(soldOutGoals(goals)).toHaveLength(5);
+    });
+
+    it('never draws a sold-out goal when they are left out', async () => {
+      const goals = await generatedGoals({
+        includeSoldOut: false,
+        count: 100,
+      });
+
+      expect(goals).toHaveLength(100);
+      expect(soldOutGoals(goals)).toEqual([]);
+    });
+
+    it('returns the full count when nothing is sold out', async () => {
+      useMenu(inStockMenu);
+
+      const goals = await generatedGoals({ includeSoldOut: true, count: 100 });
+
+      expect(goals).toHaveLength(100);
+      expect(soldOutGoals(goals)).toEqual([]);
+    });
+
+    it('draws bigger orders from the large template', async () => {
+      const small = await generatedGoals({ count: 100 });
+      const large = await generatedGoals({
+        template: 'large_orders',
+        count: 100,
+      });
+
+      expect(lineCount(large)).toBeGreaterThan(lineCount(small));
+    });
+
+    it('draws another batch on every call', async () => {
+      const first = await generatedGoals();
+      const second = await generatedGoals();
+
+      expect(second.map((candidate) => candidate.seed)).not.toEqual(
+        first.map((candidate) => candidate.seed),
+      );
+    });
+
+    it('draws the same batch again from the same seed', async () => {
+      const service = createAiOrderingEvalService({
+        findStore: async () => AI_ORDERING_STORE_FIXTURE,
+        getPublicMenu: async () => AI_ORDERING_MENU_FIXTURE,
+        listProducts: async () => AI_ORDERING_PRODUCT_FIXTURE,
+        listModifiers: async () => AI_ORDERING_MODIFIER_FIXTURE,
+        newSeed: () => 7,
+      });
+      const request = {
+        storeId,
+        template: 'small_orders',
+        includeSoldOut: true,
+        count: 5,
+      } as const;
+
+      await expect(service.generateStoreGoals(request)).resolves.toEqual(
+        await service.generateStoreGoals(request),
+      );
+    });
+
+    it('returns no goals for a menu that yields none', async () => {
+      useMenu({ ...AI_ORDERING_MENU_FIXTURE, groups: [], modifiers: [] });
+
+      const response = await generate({ count: 5 });
+
+      expect(response.status).toBe(200);
+      expect(response.body.data.goals).toEqual([]);
+      expect(response.body.data.coverage).toMatchObject({
+        sampled: 0,
+        skipped: 5,
+      });
+    });
+
+    it('stores no run and calls no model', async () => {
+      const resolveModels = vi.spyOn(aiOrderingEvalService, 'resolveModels');
+
+      await generatedGoals();
+
+      expect(mocks.runs()).toEqual([]);
+      expect(mocks.conversations()).toEqual([]);
+      expect(resolveModels).not.toHaveBeenCalled();
+    });
+
+    it('says whether the store has anything sold out', async () => {
+      const read = () =>
+        request(app)
+          .get(`${GOALS}/stores/${storeId}/sold-out`)
+          .set('Authorization', admin());
+
+      expect((await read()).body.data).toEqual({ hasSoldOut: true });
+
+      useMenu(inStockMenu);
+
+      expect((await read()).body.data).toEqual({ hasSoldOut: false });
+    });
+
+    it('answers 404 for a store that does not exist', async () => {
+      vi.restoreAllMocks();
+      vi.spyOn(storeRepository, 'findById').mockResolvedValue(null);
+
+      const generated = await generate();
+      const soldOut = await request(app)
+        .get(`${GOALS}/stores/${storeId}/sold-out`)
+        .set('Authorization', admin());
+
+      for (const response of [generated, soldOut]) {
+        expect(response.status).toBe(404);
+        expect(response.body.code).toBe('STORE_NOT_FOUND');
+      }
+    });
+
+    it('refuses anyone who is not a platform super admin', async () => {
+      const merchant = token('user-merchant', false);
+
+      const generated = await request(app)
+        .post(GOALS)
+        .set('Authorization', merchant)
+        .send({ storeId, template: 'small_orders' });
+      const soldOut = await request(app)
+        .get(`${GOALS}/stores/${storeId}/sold-out`)
+        .set('Authorization', merchant);
+
+      expect(generated.status).toBe(403);
+      expect(soldOut.status).toBe(403);
+    });
   });
 });
