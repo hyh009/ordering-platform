@@ -135,7 +135,10 @@ describe('AI ordering goal generator', () => {
     it('rejects a constraint that names no rule', () => {
       expect(
         generatorConfigSchema.safeParse(
-          config({ constraints: [{ when: 'nope', excludes: ['feature:x'] }] }),
+          config({
+            groups: [group('g', [{ id: 'a' }])],
+            constraints: [{ when: 'a', excludes: ['nope'] }],
+          }),
         ).success,
       ).toBe(false);
     });
@@ -188,7 +191,7 @@ describe('AI ordering goal generator', () => {
       expect(coverage.rules).toEqual({ n: 0, y: 20 });
     });
 
-    it('honours exclusions between rules and features, both ways', () => {
+    it('honours exclusions between rules, whichever is picked first', () => {
       const { goals } = generateGoals(
         config({
           cases: { sampled: 60 },
@@ -198,7 +201,7 @@ describe('AI ordering goal generator', () => {
           ],
           constraints: [
             { when: 'b1', excludes: ['a1'] },
-            { when: 'feature:multi_select', excludes: ['a:a2'] },
+            { when: 'a:a2', excludes: ['b2'] },
           ],
         }),
         FIXTURE,
@@ -209,10 +212,9 @@ describe('AI ordering goal generator', () => {
           false,
         );
 
-        if (goal.rules.includes('a2')) {
-          expect(orderedIds(goal)).not.toContain('prod-milk-tea');
-          expect(orderedIds(goal)).not.toContain('prod-milk-green');
-        }
+        expect(goal.rules.includes('a2') && goal.rules.includes('b2')).toBe(
+          false,
+        );
       }
 
       expect(goals.some((goal) => goal.rules.includes('a2'))).toBe(true);
@@ -227,7 +229,7 @@ describe('AI ordering goal generator', () => {
                 { id: 'remove', ops: [{ op: 'removeItem' }] },
                 { id: 'clear', ops: [{ op: 'clearAndRestart' }] },
                 { id: 'question', ops: [{ op: 'insertQuestion' }] },
-                { id: 'needs_missing', requires: ['feature:similar_name'] },
+                { id: 'option', ops: [{ op: 'changeOption' }] },
               ]),
             ],
           },
@@ -236,7 +238,11 @@ describe('AI ordering goal generator', () => {
         BIG_MENU,
       );
 
-      expect(coverage.rules).toMatchObject({ remove: 0, clear: 0 });
+      expect(coverage.rules).toMatchObject({
+        remove: 0,
+        clear: 0,
+        option: 0,
+      });
     });
   });
 

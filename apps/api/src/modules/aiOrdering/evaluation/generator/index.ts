@@ -1,5 +1,4 @@
 export {
-  AI_ORDERING_EVAL_FEATURES,
   generatorConfigSchema,
   hashGeneratorConfig,
 } from '@src/modules/aiOrdering/evaluation/generator/config';

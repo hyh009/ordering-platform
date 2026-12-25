@@ -1,12 +1,11 @@
 /**
  * The menu as the generator reads it: each product once, what can be ordered,
- * and the features constraints and preconditions refer to.
+ * and what is sold out.
  */
 
 import { localizedName } from '@src/modules/aiOrdering/evaluation/simulator/menu';
 
 import type { PublicMenuDto, SupportedLocale } from '@repo/shared';
-import type { GeneratorFeature } from '@src/modules/aiOrdering/evaluation/generator/config';
 
 export type CatalogModifier = PublicMenuDto['modifiers'][number];
 export type CatalogOption = CatalogModifier['options'][number];
@@ -17,7 +16,6 @@ export type CatalogProduct = {
   isSoldOut: boolean;
   modifiers: CatalogModifier[];
   orderable: boolean;
-  features: Set<GeneratorFeature>;
 };
 
 export type SoldOutTarget =
@@ -36,7 +34,6 @@ export type Catalog = {
   byId: Map<string, CatalogProduct>;
   orderable: CatalogProduct[];
   soldOutTargets: SoldOutTarget[];
-  features: Set<GeneratorFeature>;
   optionName(modifier: CatalogModifier, optionId: string): string;
   modifierName(modifier: CatalogModifier): string;
 };
@@ -66,23 +63,6 @@ export function isChangeable(modifier: CatalogModifier): boolean {
   );
 }
 
-/** Half of the shorter name is shared: characters in Chinese, words in English. */
-function similarNames(a: string, b: string, locale: SupportedLocale): boolean {
-  const parts = (name: string): string[] => [
-    ...new Set(
-      locale === 'en'
-        ? name.toLowerCase().split(/\s+/).filter(Boolean)
-        : Array.from(name.replace(/\s+/g, '')),
-    ),
-  ];
-  const left = parts(a);
-  const right = new Set(parts(b));
-  const shorter = Math.min(left.length, right.size);
-  const shared = left.filter((part) => right.has(part)).length;
-
-  return shorter >= 2 && shared * 2 >= shorter;
-}
-
 export function createCatalog(
   menu: PublicMenuDto,
   locale: SupportedLocale,
@@ -107,7 +87,6 @@ export function createCatalog(
         isSoldOut: product.isSoldOut,
         modifiers: own,
         orderable: !product.isSoldOut && own.every(canBeSatisfied),
-        features: new Set(),
       });
     }
   }
@@ -116,43 +95,17 @@ export function createCatalog(
   const soldOutTargets: SoldOutTarget[] = [];
 
   for (const product of products) {
-    const { features } = product;
-
-    if (product.modifiers.length === 0) {
-      features.add('no_modifiers');
-    }
-
-    if (product.modifiers.some((m) => m.minSelect > 0)) {
-      features.add('required_modifier');
-    }
-
-    if (product.modifiers.some((m) => m.maxSelect > 1)) {
-      features.add('multi_select');
-    }
-
-    if (
-      products.some(
-        (other) =>
-          other !== product && similarNames(product.name, other.name, locale),
-      )
-    ) {
-      features.add('similar_name');
-    }
-
     if (product.isSoldOut) {
-      features.add('sold_out_product');
       soldOutTargets.push({ kind: 'product', key: product.id, product });
+    }
+
+    if (!product.orderable) {
+      continue;
     }
 
     for (const modifier of product.modifiers) {
       for (const option of modifier.options) {
-        if (!option.isSoldOut) {
-          continue;
-        }
-
-        features.add('sold_out_option');
-
-        if (product.orderable) {
+        if (option.isSoldOut) {
           soldOutTargets.push({
             kind: 'option',
             key: `${product.id}/${option.id}`,
@@ -171,7 +124,6 @@ export function createCatalog(
     byId,
     orderable: products.filter((product) => product.orderable),
     soldOutTargets,
-    features: new Set(products.flatMap((product) => [...product.features])),
     optionName: (modifier, optionId) =>
       localizedName(
         modifier.options.find((option) => option.id === optionId)?.name,
