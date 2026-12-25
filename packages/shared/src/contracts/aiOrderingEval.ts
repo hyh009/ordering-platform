@@ -39,8 +39,8 @@ const expectedLineSchema = z.object({
 });
 
 /**
- * One goal a simulated guest works through. Accepted as-is until the goal
- * generator can produce them from a suite config.
+ * One goal a simulated guest works through, as the goal generator draws it or
+ * as written by hand.
  */
 export const aiOrderingEvalGoalSchema = z.object({
   id: evalIdSchema,
@@ -96,6 +96,23 @@ export const startAiOrderingEvalRunRequestSchema = z.object({
       simulator: modelChoiceSchema.optional(),
     })
     .optional(),
+});
+
+/** The shipped suite configs a batch of goals can be drawn from. */
+export const aiOrderingEvalGoalTemplates = [
+  'small_orders',
+  'large_orders',
+] as const;
+
+export const generateAiOrderingEvalGoalsRequestSchema = z.object({
+  storeId: evalIdSchema,
+  template: z.enum(aiOrderingEvalGoalTemplates),
+  includeSoldOut: z.boolean().default(true),
+  count: z.number().int().min(1).max(100).default(20),
+});
+
+export const aiOrderingEvalGoalStoreParamsSchema = z.object({
+  storeId: evalIdSchema,
 });
 
 export const aiOrderingEvalRunParamsSchema = z.object({
@@ -160,6 +177,14 @@ export type StartAiOrderingEvalRunRequest = z.infer<
 >;
 export type AiOrderingEvalRunParams = z.infer<
   typeof aiOrderingEvalRunParamsSchema
+>;
+export type AiOrderingEvalGoalTemplate =
+  (typeof aiOrderingEvalGoalTemplates)[number];
+export type GenerateAiOrderingEvalGoalsRequest = z.infer<
+  typeof generateAiOrderingEvalGoalsRequestSchema
+>;
+export type AiOrderingEvalGoalStoreParams = z.infer<
+  typeof aiOrderingEvalGoalStoreParamsSchema
 >;
 export type AiOrderingEvalConversationParams = z.infer<
   typeof aiOrderingEvalConversationParamsSchema
@@ -368,6 +393,41 @@ export type AiOrderingEvalConversationDetailDto =
      */
     simulatorTrace?: AiOrderingEvalGuestTraceTurnDto[];
   };
+
+/** What a generated batch of goals covers. */
+export type AiOrderingEvalGoalCoverageDto = {
+  /** Goals drawn. */
+  sampled: number;
+  /** Goals the menu could not fill. */
+  skipped: number;
+  /** Goals by rule id. */
+  rules: Record<string, number>;
+  /** Goals by order size bucket. */
+  sizes: Record<string, number>;
+  /** Goals whose size bucket asked for more products than the menu offers. */
+  cappedByMenu: number;
+  /** Lines by the quantity they were first ordered at. */
+  quantities: Record<string, number>;
+  optionPairs: {
+    choice: string;
+    said: 'say_all' | 'wait_to_be_asked';
+    count: number;
+    /** Whether any orderable product can be chosen this way. */
+    onMenu: boolean;
+  }[];
+  neverPicked: { id: string; name: string }[];
+  unorderable: { id: string; name: string }[];
+};
+
+export type GenerateAiOrderingEvalGoalsSuccessResponse = ApiSuccessResponse<{
+  goals: AiOrderingEvalGoal[];
+  coverage: AiOrderingEvalGoalCoverageDto;
+}>;
+
+export type GetAiOrderingEvalGoalStoreSuccessResponse = ApiSuccessResponse<{
+  /** Whether a sold-out goal can be drawn for the store. */
+  hasSoldOut: boolean;
+}>;
 
 export type StartAiOrderingEvalRunSuccessResponse = ApiSuccessResponse<{
   run: AiOrderingEvalRunSummaryDto;

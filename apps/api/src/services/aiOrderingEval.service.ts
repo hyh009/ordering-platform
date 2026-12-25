@@ -1,8 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 
 import { MemorySaver } from '@langchain/langgraph';
 import { env } from '@src/config/env';
 import { resolveAiOrderingRuntime } from '@src/modules/aiOrdering';
+import {
+  createCatalog,
+  generateGoals,
+  templateConfig,
+} from '@src/modules/aiOrdering/evaluation/generator';
 import { createSimulatorCartEntity } from '@src/modules/aiOrdering/evaluation/simulator/cart';
 import { SimulatorDecisionRefused } from '@src/modules/aiOrdering/evaluation/simulator/errors';
 import { toSimulatorModelCall } from '@src/modules/aiOrdering/evaluation/simulator/trace';
@@ -31,6 +36,9 @@ import { BadRequestError, NotFoundError } from '@src/utils/errors';
 import type {
   AiOrderingEvalModelChoice,
   AiOrderingOperation,
+  GenerateAiOrderingEvalGoalsRequest,
+  GenerateAiOrderingEvalGoalsSuccessResponse,
+  GetAiOrderingEvalGoalStoreSuccessResponse,
   PublicMenuDto,
   SupportedLocale,
 } from '@repo/shared';
@@ -74,6 +82,8 @@ export type AiOrderingEvalServiceDeps = {
   getPublicMenu: (storeId: string) => Promise<PublicMenuDto>;
   listProducts: (storeId: string) => Promise<ProductEntity[]>;
   listModifiers: (storeId: string) => Promise<ProductModifierEntity[]>;
+  /** The seed one batch of goals is drawn from. */
+  newSeed: () => number;
 };
 
 /** The two models one batch runs on, and the route names they were picked by. */
@@ -105,7 +115,12 @@ export type AiOrderingEvalAssistant = SimulatorAssistantPort & {
  */
 const SIMULATOR_REQUESTS_PER_WINDOW = 1_000;
 
-/** Runs simulated guests against the real ordering assistant. */
+/** The locale only names things; what is sold out does not depend on it. */
+function hasSoldOut(menu: PublicMenuDto): boolean {
+  return createCatalog(menu, 'zh-TW').soldOutTargets.length > 0;
+}
+
+/** Draws goals for a store and runs them against the real assistant. */
 export class AiOrderingEvalService {
   constructor(private readonly deps: AiOrderingEvalServiceDeps) {}
 
@@ -126,6 +141,35 @@ export class AiOrderingEvalService {
     ]);
 
     return { store, menu, products, modifiers };
+  }
+
+  /**
+   * A batch of simulated-guest goals drawn from a shipped template and the
+   * store's menu, with a new seed each time. No model call, nothing written.
+   */
+  public async generateStoreGoals(
+    request: GenerateAiOrderingEvalGoalsRequest,
+  ): Promise<GenerateAiOrderingEvalGoalsSuccessResponse['data']> {
+    const { menu } = await this.loadStoreSnapshot(request.storeId);
+    const config = templateConfig(request.template, {
+      seed: this.deps.newSeed(),
+      count: request.count,
+      // With nothing sold out, those goals would be skipped and leave the
+      // batch short.
+      includeSoldOut: request.includeSoldOut && hasSoldOut(menu),
+    });
+    const { goals, coverage } = generateGoals(config, menu);
+
+    return { goals, coverage };
+  }
+
+  /** Whether the store's menu has anything a sold-out goal could ask for. */
+  public async readStoreSoldOut(
+    storeId: string,
+  ): Promise<GetAiOrderingEvalGoalStoreSuccessResponse['data']> {
+    const { menu } = await this.loadStoreSnapshot(storeId);
+
+    return { hasSoldOut: hasSoldOut(menu) };
   }
 
   /**
@@ -367,6 +411,7 @@ export function createAiOrderingEvalService(
     listProducts: (storeId) => productRepository.listByStore({ storeId }),
     listModifiers: (storeId) =>
       productModifierRepository.listByStore({ storeId }),
+    newSeed: () => randomInt(2 ** 31),
     ...overrides,
   });
 }
