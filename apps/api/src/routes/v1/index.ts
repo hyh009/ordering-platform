@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import adminAiOrderingRouter from './admin/aiOrdering';
 import adminAiOrderingEvalGoalsRouter from './admin/aiOrderingEvalGoals';
+import adminAiOrderingEvalModelsRouter from './admin/aiOrderingEvalModels';
 import adminAiOrderingEvalRunsRouter from './admin/aiOrderingEvalRuns';
 import allergensRouter from './admin/allergens';
 import dietaryMarkersRouter from './admin/dietaryMarkers';
@@ -17,6 +18,7 @@ const router = Router();
 
 router.use('/auth', authRouter);
 router.use('/admin/ai-ordering/eval-goals', adminAiOrderingEvalGoalsRouter);
+router.use('/admin/ai-ordering/eval-models', adminAiOrderingEvalModelsRouter);
 router.use('/admin/ai-ordering/eval-runs', adminAiOrderingEvalRunsRouter);
 router.use('/admin/ai-ordering', adminAiOrderingRouter);
 router.use('/admin/allergens', allergensRouter);

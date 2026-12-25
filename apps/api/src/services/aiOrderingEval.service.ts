@@ -38,6 +38,7 @@ import type {
   AiOrderingOperation,
   GenerateAiOrderingEvalGoalsRequest,
   GenerateAiOrderingEvalGoalsSuccessResponse,
+  ListAiOrderingEvalModelsSuccessResponse,
   PublicMenuDto,
   SupportedLocale,
 } from '@repo/shared';
@@ -114,6 +115,56 @@ export type AiOrderingEvalAssistant = SimulatorAssistantPort & {
  */
 const SIMULATOR_REQUESTS_PER_WINDOW = 1_000;
 
+/** The models we have run, offered when their route is configured. */
+const EVAL_MODELS: AiOrderingEvalModelChoice[] = [
+  { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+  { provider: 'bedrock-mantle', model: 'openai.gpt-oss-20b' },
+];
+
+function defaultAssistantChoice(): AiOrderingEvalModelChoice {
+  return {
+    provider: env.AI_ORDERING_PROVIDER ?? '',
+    model: env.AI_ORDERING_MODEL,
+  };
+}
+
+/** The guest's own route, else the assistant's. */
+function defaultSimulatorChoice(
+  assistant: AiOrderingEvalModelChoice,
+): AiOrderingEvalModelChoice {
+  return {
+    provider: process.env.AI_ORDERING_SIM_PROVIDER || assistant.provider,
+    model: process.env.AI_ORDERING_SIM_MODEL || assistant.model,
+  };
+}
+
+/** The assistant's runtime on this choice, or `null` if it cannot run. */
+function assistantRuntime(
+  choice: AiOrderingEvalModelChoice,
+): AiOrderingRuntime | null {
+  const connection = readAiOrderingProviderConnection(choice.provider, env);
+  const runtime = resolveAiOrderingRuntime({
+    versionId: env.AI_ORDERING_VERSION_ID,
+    provider: choice.provider,
+    apiKey: connection?.apiKey,
+    baseUrl: connection?.baseUrl,
+    region: connection?.region,
+    modelName: choice.model,
+  });
+
+  return choice.model ? runtime : null;
+}
+
+/** The guest's route on this choice, or `null` if it cannot run. */
+function simulatorRoute(choice: AiOrderingEvalModelChoice) {
+  const provider = resolveAiOrderingProvider(choice.provider);
+  const connection = provider?.adapter.readConnection(env);
+
+  return provider && connection && choice.model
+    ? { provider, connection }
+    : null;
+}
+
 /** The locale only names things; what is sold out does not depend on it. */
 function hasSoldOut(menu: PublicMenuDto): boolean {
   return createCatalog(menu, 'zh-TW').soldOutTargets.length > 0;
@@ -163,6 +214,31 @@ export class AiOrderingEvalService {
   }
 
   /**
+   * The models a run can be started with on this server, and what each side
+   * runs on when the request names none.
+   */
+  public listModels(): ListAiOrderingEvalModelsSuccessResponse['data'] {
+    const assistant = defaultAssistantChoice();
+    const simulator = defaultSimulatorChoice(assistant);
+    const models = new Map(
+      [...EVAL_MODELS, assistant, simulator]
+        .filter(
+          ({ provider, model }) =>
+            model && readAiOrderingProviderConnection(provider, env),
+        )
+        .map((choice) => [`${choice.provider}/${choice.model}`, choice]),
+    );
+
+    return {
+      models: [...models.values()],
+      defaults: {
+        assistant: assistantRuntime(assistant) ? assistant : null,
+        simulator: simulatorRoute(simulator) ? simulator : null,
+      },
+    };
+  }
+
+  /**
    * The assistant's runtime and the simulated guest's model.
    *
    * Either side may name its own provider route and model; what is left out
@@ -175,43 +251,27 @@ export class AiOrderingEvalService {
   public resolveModels(
     request: AiOrderingEvalModelRequest = {},
   ): AiOrderingEvalModels {
-    const assistant = request.assistant ?? {
-      provider: env.AI_ORDERING_PROVIDER ?? '',
-      model: env.AI_ORDERING_MODEL,
-    };
-    const assistantConnection = readAiOrderingProviderConnection(
-      assistant.provider,
-      env,
-    );
-    const runtime = resolveAiOrderingRuntime({
-      versionId: env.AI_ORDERING_VERSION_ID,
-      provider: assistant.provider,
-      apiKey: assistantConnection?.apiKey,
-      baseUrl: assistantConnection?.baseUrl,
-      region: assistantConnection?.region,
-      modelName: assistant.model,
-    });
+    const assistant = request.assistant ?? defaultAssistantChoice();
+    const runtime = assistantRuntime(assistant);
 
-    if (!runtime || !assistant.model) {
+    if (!runtime) {
       throw new BadRequestError(
         `The assistant has no configured route for ${assistant.provider || '(no provider)'}/${assistant.model || '(no model)'}`,
         ERROR_CODES.AI_ORDERING_EVAL_MODEL_UNAVAILABLE,
       );
     }
 
-    const simulator = request.simulator ?? {
-      provider: process.env.AI_ORDERING_SIM_PROVIDER || assistant.provider,
-      model: process.env.AI_ORDERING_SIM_MODEL || assistant.model,
-    };
-    const provider = resolveAiOrderingProvider(simulator.provider);
-    const connection = provider?.adapter.readConnection(env);
+    const simulator = request.simulator ?? defaultSimulatorChoice(assistant);
+    const route = simulatorRoute(simulator);
 
-    if (!provider || !connection || !simulator.model) {
+    if (!route) {
       throw new BadRequestError(
         `The simulated guest has no configured route for ${simulator.provider || '(no provider)'}/${simulator.model || '(no model)'}`,
         ERROR_CODES.AI_ORDERING_EVAL_MODEL_UNAVAILABLE,
       );
     }
+
+    const { provider, connection } = route;
 
     return {
       runtime,
