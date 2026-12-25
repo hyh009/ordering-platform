@@ -167,7 +167,7 @@ export class AiOrderingEvalRunService {
 
   public async getRun(runId: string): Promise<AiOrderingEvalRunDetailDto> {
     const run = await this.findRun(runId);
-    const [conversations, storeName] = await Promise.all([
+    const [conversations, storeNames] = await Promise.all([
       this.deps.conversations.listByRun(run.id),
       this.storeNames([run]),
     ]);
@@ -176,7 +176,7 @@ export class AiOrderingEvalRunService {
       run,
       {
         ...countConversations(conversations),
-        storeName: storeName.get(run.storeId),
+        storeName: storeNames.get(run.storeId),
       },
       conversations.map((conversation) => ({
         conversation,

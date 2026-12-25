@@ -10,21 +10,23 @@ import { createSimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulato
 import type {
   AiOrderingEvalCartGrade,
   AiOrderingEvalConversationStatus,
-  AiOrderingEvalExpectedLineDto,
   PublicMenuDto,
 } from '@repo/shared';
 import type {
   SimulatorCartLine,
+  SimulatorExpectedLine,
   SimulatorGoal,
+  SimulatorStopReason,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
-type Line = { productId: string; quantity: number; optionIds?: string[] };
+/** A line with the product's option defaults filled in. */
+type ResolvedLine = Required<SimulatorExpectedLine>;
 
 function resolveLines(
-  lines: Line[],
+  lines: SimulatorExpectedLine[],
   goal: SimulatorGoal,
   menu: PublicMenuDto,
-): AiOrderingEvalExpectedLineDto[] {
+): ResolvedLine[] {
   const simulatorMenu = createSimulatorMenu(menu, goal.locale);
 
   return lines.map((line) => ({
@@ -40,17 +42,20 @@ function resolveLines(
 /**
  * The guest's cart as the goal says it should end: that of the last step which
  * states one. Unknown when none does, or when a later `order` or `landmine`
- * step changes the cart without saying what it becomes.
+ * step changes the cart without saying what it becomes. A guest who abandons
+ * ends with an empty cart unless the `end` step says otherwise.
  */
 export function expectedFinalCart(
   goal: SimulatorGoal,
   menu: PublicMenuDto,
-): AiOrderingEvalExpectedLineDto[] | undefined {
-  let expected: Line[] | undefined;
+): ResolvedLine[] | undefined {
+  let expected: SimulatorExpectedLine[] | undefined;
 
   for (const step of goal.steps) {
     if (step.expectedCart) {
       expected = step.expectedCart;
+    } else if (step.kind === 'end' && goal.endType === 'abandon') {
+      expected = [];
     } else if (step.kind === 'order' || step.kind === 'landmine') {
       expected = undefined;
     }
@@ -60,9 +65,7 @@ export function expectedFinalCart(
 }
 
 /** Quantity per product and option set, so line order and splits do not count. */
-function quantities(
-  lines: AiOrderingEvalExpectedLineDto[],
-): Map<string, number> {
+function quantities(lines: ResolvedLine[]): Map<string, number> {
   const result = new Map<string, number>();
 
   for (const line of lines) {
@@ -73,9 +76,15 @@ function quantities(
   return result;
 }
 
-/** Only a `finished` conversation is graded, whatever its stop reason. */
+/**
+ * Only a `finished` conversation whose goal says what to expect is graded, and
+ * then by how it stopped: `done` compares the carts; `stalled` and
+ * `budget_exceeded` fail, as the order was never finished; any other reason, or
+ * none, is ungraded, as nothing was really tested.
+ */
 export function gradeFinalCart(input: {
   status: AiOrderingEvalConversationStatus;
+  stopReason?: SimulatorStopReason | undefined;
   goal: SimulatorGoal;
   menu: PublicMenuDto;
   finalOwnCart: SimulatorCartLine[];
@@ -86,6 +95,17 @@ export function gradeFinalCart(input: {
       : undefined;
 
   if (!expected) {
+    return 'ungraded';
+  }
+
+  if (
+    input.stopReason === 'stalled' ||
+    input.stopReason === 'budget_exceeded'
+  ) {
+    return 'fail';
+  }
+
+  if (input.stopReason !== 'done') {
     return 'ungraded';
   }
 
