@@ -35,15 +35,6 @@ router.use(requireAuth, requireSuperAdmin());
  * @openapi
  * components:
  *   schemas:
- *     AiOrderingEvalModelChoice:
- *       type: object
- *       required: [provider, model]
- *       properties:
- *         provider:
- *           type: string
- *           example: gemini
- *         model:
- *           type: string
  *     AiOrderingEvalStatus:
  *       type: string
  *       enum: [pending, running, finished, cancelled, interrupted, failed]

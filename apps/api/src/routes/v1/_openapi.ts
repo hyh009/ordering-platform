@@ -55,4 +55,13 @@
  *               type: array
  *               items:
  *                 $ref: '#/components/schemas/ValidationErrorDetail'
+ *     AiOrderingEvalModelChoice:
+ *       type: object
+ *       required: [provider, model]
+ *       properties:
+ *         provider:
+ *           type: string
+ *           example: gemini
+ *         model:
+ *           type: string
  */

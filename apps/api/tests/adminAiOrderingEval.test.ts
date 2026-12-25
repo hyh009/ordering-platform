@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aiOrderingModelMessageFor } from './fixtures/aiOrdering.js';
 import { goal, leave, scriptedGuest } from './fixtures/aiOrderingSimulator.js';
 import { createApp } from '../src/app.js';
+import { env } from '../src/config/env.js';
 import {
   AI_ORDERING_MENU_FIXTURE,
   AI_ORDERING_MODIFIER_FIXTURE,
@@ -250,7 +251,7 @@ vi.mock('@src/repositories/user/repository', () => ({
 }));
 
 vi.mock('@src/repositories/store/repository', () => ({
-  storeRepository: { findByIds: mocks.findStores },
+  storeRepository: { findById: vi.fn(), findByIds: mocks.findStores },
 }));
 
 vi.mock('@src/repositories/aiOrderingEval/repository', () => ({
@@ -758,6 +759,123 @@ describe('admin AI ordering eval API', () => {
 
     expect(response.status).toBe(404);
     expect(response.body.code).toBe('AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND');
+  });
+
+  describe('listing models', () => {
+    const MODELS = '/api/v1/admin/ai-ordering/eval-models';
+    const gemini = { provider: 'gemini', model: 'gemini-3.5-flash-lite' };
+    const gptOss = { provider: 'bedrock-mantle', model: 'openai.gpt-oss-20b' };
+    const serverEnv = { ...env };
+
+    // Every value set here: a developer's `.env` must not decide the outcome.
+    beforeEach(() => {
+      Object.assign(env, {
+        GEMINI_API_KEY: 'test-gemini-key',
+        BEDROCK_API_KEY: undefined,
+        BEDROCK_REGION: undefined,
+        AI_ORDERING_PROVIDER: gemini.provider,
+        AI_ORDERING_MODEL: gemini.model,
+        AI_ORDERING_VERSION_ID: AI_ORDERING_V1_2026_09_30.versionId,
+      });
+      vi.stubEnv('AI_ORDERING_SIM_PROVIDER', '');
+      vi.stubEnv('AI_ORDERING_SIM_MODEL', '');
+    });
+
+    afterEach(() => {
+      Object.assign(env, serverEnv);
+      vi.unstubAllEnvs();
+    });
+
+    const configureBedrock = () =>
+      Object.assign(env, {
+        BEDROCK_API_KEY: 'test-bedrock-key',
+        BEDROCK_REGION: 'test-region',
+      });
+
+    async function listModels() {
+      const response = await request(app)
+        .get(MODELS)
+        .set('Authorization', admin());
+
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return response.body;
+    }
+
+    it('refuses anyone who is not a platform super admin', async () => {
+      const anonymous = await request(app).get(MODELS);
+      const merchant = await request(app)
+        .get(MODELS)
+        .set('Authorization', token('user-merchant', false));
+
+      expect(anonymous.status).toBe(401);
+      expect(merchant.status).toBe(403);
+    });
+
+    it('leaves out models whose route is not configured', async () => {
+      await expect(listModels()).resolves.toEqual({
+        status: 'success',
+        data: {
+          models: [gemini],
+          defaults: { assistant: gemini, simulator: gemini },
+        },
+      });
+    });
+
+    it('lists every model whose route is configured', async () => {
+      configureBedrock();
+
+      const { data } = await listModels();
+
+      expect(data.models).toEqual([gemini, gptOss]);
+    });
+
+    it("adds the server's own default models once each", async () => {
+      configureBedrock();
+      env.AI_ORDERING_MODEL = 'server-assistant-model';
+      vi.stubEnv('AI_ORDERING_SIM_PROVIDER', gptOss.provider);
+      vi.stubEnv('AI_ORDERING_SIM_MODEL', gptOss.model);
+
+      const { data } = await listModels();
+      const assistant = {
+        provider: 'gemini',
+        model: 'server-assistant-model',
+      };
+
+      expect(data.models).toEqual([gemini, gptOss, assistant]);
+      expect(data.defaults).toEqual({ assistant, simulator: gptOss });
+    });
+
+    it("has the simulator follow the assistant's default", async () => {
+      configureBedrock();
+      Object.assign(env, {
+        AI_ORDERING_PROVIDER: gptOss.provider,
+        AI_ORDERING_MODEL: gptOss.model,
+      });
+
+      const { data } = await listModels();
+
+      expect(data.defaults).toEqual({ assistant: gptOss, simulator: gptOss });
+    });
+
+    it('has no default assistant without a released version', async () => {
+      env.AI_ORDERING_VERSION_ID = undefined;
+
+      const { data } = await listModels();
+
+      expect(data.models).toEqual([gemini]);
+      expect(data.defaults).toEqual({ assistant: null, simulator: gemini });
+    });
+
+    it('has no defaults when their route is not configured', async () => {
+      env.GEMINI_API_KEY = undefined;
+
+      const { data } = await listModels();
+
+      expect(data).toEqual({
+        models: [],
+        defaults: { assistant: null, simulator: null },
+      });
+    });
   });
 
   describe('generating goals', () => {

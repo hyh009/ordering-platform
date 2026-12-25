@@ -177,6 +177,19 @@ export const aiOrderingEvalCartGrades = ['pass', 'fail', 'ungraded'] as const;
 export type AiOrderingEvalCartGrade = (typeof aiOrderingEvalCartGrades)[number];
 export type AiOrderingEvalGoal = z.infer<typeof aiOrderingEvalGoalSchema>;
 export type AiOrderingEvalModelChoice = z.infer<typeof modelChoiceSchema>;
+export type ListAiOrderingEvalModelsSuccessResponse = ApiSuccessResponse<{
+  /** The models whose provider route is configured. */
+  models: AiOrderingEvalModelChoice[];
+  /**
+   * What runs when the start request names neither side. A request naming only
+   * the assistant has the guest follow that assistant, unless the guest has its
+   * own route set. `assistant` is null when the server cannot start a run.
+   */
+  defaults: {
+    assistant: AiOrderingEvalModelChoice | null;
+    simulator: AiOrderingEvalModelChoice | null;
+  };
+}>;
 export type StartAiOrderingEvalRunRequest = z.infer<
   typeof startAiOrderingEvalRunRequestSchema
 >;
