@@ -1,4 +1,5 @@
 import { useAppTranslation } from '@/app/i18n';
+import { AI_ORDERING_UNANSWERED_REASON_LABELS } from '@/models/aiOrdering';
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable';
 import { ErrorState } from '@/shared/components/ErrorState';
 import { FilterSelect } from '@/shared/components/form/FilterSelect';
@@ -8,24 +9,6 @@ import { useAiOrderingUnansweredPageVM } from './useAiOrderingUnansweredPageVM';
 
 import type { AiOrderingUnansweredRow } from './useAiOrderingUnansweredPageVM';
 import type { AiOrderingUnansweredReason } from '@/models/aiOrdering';
-
-const REASON_LABELS: Record<
-  AiOrderingUnansweredReason,
-  { key: string; fallback: string }
-> = {
-  missing_product_info: {
-    key: 'merchant.aiOrdering.reason.missingProductInfo',
-    fallback: 'Product information missing',
-  },
-  out_of_scope: {
-    key: 'merchant.aiOrdering.reason.outOfScope',
-    fallback: 'Out of scope',
-  },
-  unclear_request: {
-    key: 'merchant.aiOrdering.reason.unclearRequest',
-    fallback: 'Unclear request',
-  },
-};
 
 export function AiOrderingUnansweredPage() {
   const { tDefault } = useAppTranslation();
@@ -43,8 +26,8 @@ export function AiOrderingUnansweredPage() {
       render: (row) => (
         <Badge variant={row.isActionable ? 'destructive' : 'secondary'}>
           {tDefault(
-            REASON_LABELS[row.reason].key,
-            REASON_LABELS[row.reason].fallback,
+            AI_ORDERING_UNANSWERED_REASON_LABELS[row.reason].key,
+            AI_ORDERING_UNANSWERED_REASON_LABELS[row.reason].fallback,
           )}
         </Badge>
       ),
@@ -75,7 +58,10 @@ export function AiOrderingUnansweredPage() {
       value: '',
     },
     ...vm.reasons.map((reason) => ({
-      label: tDefault(REASON_LABELS[reason].key, REASON_LABELS[reason].fallback),
+      label: tDefault(
+        AI_ORDERING_UNANSWERED_REASON_LABELS[reason].key,
+        AI_ORDERING_UNANSWERED_REASON_LABELS[reason].fallback,
+      ),
       value: reason,
     })),
   ];

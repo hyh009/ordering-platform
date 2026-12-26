@@ -7,9 +7,15 @@ import type { ErrorCode } from '@repo/shared';
 export type AdminCommandFailureReason =
   | 'already-exists'
   | 'forbidden'
+  | 'group-other-store'
+  | 'group-rule-unknown'
   | 'invalid'
+  | 'model-unavailable'
   | 'network'
   | 'not-found'
+  | 'read-only'
+  | 'rule-in-use'
+  | 'run-not-active'
   | 'server'
   | 'unknown'
   | 'user-disabled';
@@ -32,6 +38,17 @@ const ADMIN_CODE_REASON: Partial<Record<ErrorCode, AdminCommandFailureReason>> =
   ORGANIZATION_NOT_FOUND: 'not-found',
   ORGANIZATION_MEMBERSHIP_NOT_FOUND: 'not-found',
   USER_NOT_FOUND: 'not-found',
+  STORE_NOT_FOUND: 'not-found',
+  AI_ORDERING_EVAL_RUN_NOT_FOUND: 'not-found',
+  AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND: 'not-found',
+  AI_ORDERING_EVAL_RULE_NOT_FOUND: 'not-found',
+  AI_ORDERING_EVAL_GROUP_NOT_FOUND: 'not-found',
+  AI_ORDERING_EVAL_RUN_NOT_ACTIVE: 'run-not-active',
+  AI_ORDERING_EVAL_MODEL_UNAVAILABLE: 'model-unavailable',
+  AI_ORDERING_EVAL_BUILT_IN_READ_ONLY: 'read-only',
+  AI_ORDERING_EVAL_RULE_IN_USE: 'rule-in-use',
+  AI_ORDERING_EVAL_GROUP_RULE_UNKNOWN: 'group-rule-unknown',
+  AI_ORDERING_EVAL_GROUP_OTHER_STORE: 'group-other-store',
   VALIDATION_ERROR: 'invalid',
   USER_DISABLED: 'user-disabled',
   FORBIDDEN: 'forbidden',
@@ -60,6 +77,30 @@ const ADMIN_MESSAGES: Record<AdminCommandFailureReason, { key: string; fallback:
     key: 'admin.errors.userDisabled',
     fallback: 'This user is disabled and cannot be added.',
   },
+  'run-not-active': {
+    key: 'admin.errors.evalRunNotActive',
+    fallback: 'This eval run has already stopped.',
+  },
+  'model-unavailable': {
+    key: 'admin.errors.evalModelUnavailable',
+    fallback: 'The server has no configured route for this model.',
+  },
+  'read-only': {
+    key: 'admin.errors.evalBuiltInReadOnly',
+    fallback: 'Built-in rules and groups cannot be changed.',
+  },
+  'rule-in-use': {
+    key: 'admin.errors.evalRuleInUse',
+    fallback: 'A group still uses this rule.',
+  },
+  'group-rule-unknown': {
+    key: 'admin.errors.evalGroupRuleUnknown',
+    fallback: 'A chosen rule no longer exists. Reload the page.',
+  },
+  'group-other-store': {
+    key: 'admin.errors.evalGroupOtherStore',
+    fallback: 'A chosen group belongs to another store.',
+  },
   network: {
     key: 'common.errors.checkApiServer',
     fallback: 'Connection problem. Check your network and try again.',
@@ -82,6 +123,13 @@ export function mapAdminApiError(error: unknown): AdminCommandFailure {
     reason = 'forbidden';
   }
 
+  return toAdminFailure(reason);
+}
+
+/** The failure for a reason found without an API error, with its message. */
+export function toAdminFailure(
+  reason: AdminCommandFailureReason,
+): AdminCommandFailure {
   const message = ADMIN_MESSAGES[reason];
 
   return {
@@ -89,4 +137,19 @@ export function mapAdminApiError(error: unknown): AdminCommandFailure {
     reason,
     message: tDefault(message.key, message.fallback),
   };
+}
+
+/** The groups a refused eval rule delete names in its details. */
+export function getEvalGroupNamesInUse(error: unknown): string[] {
+  if (!isApiError(error)) return [];
+
+  const groups = (error.details as { groups?: unknown } | undefined)?.groups;
+
+  if (!Array.isArray(groups)) return [];
+
+  return groups.flatMap((group: unknown) => {
+    const name = (group as { name?: unknown } | null)?.name;
+
+    return typeof name === 'string' ? [name] : [];
+  });
 }

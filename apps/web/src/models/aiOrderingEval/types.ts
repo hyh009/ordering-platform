@@ -1,0 +1,73 @@
+import type {
+  AiOrderingEvalCartGrade,
+  AiOrderingEvalConversationDetailDto,
+  AiOrderingEvalConversationStatus,
+  AiOrderingEvalConversationSummaryDto,
+  AiOrderingEvalGoal,
+  AiOrderingEvalGoalCoverageDto,
+  AiOrderingEvalGroupDto,
+  AiOrderingEvalModelChoice,
+  AiOrderingEvalRuleAction,
+  AiOrderingEvalRuleDto,
+  AiOrderingEvalRunDetailDto,
+  AiOrderingEvalRunStatus,
+  AiOrderingEvalRunSummaryDto,
+  AiOrderingEvalStopReason,
+  AiOrderingEvalTurnDto,
+  AiOrderingEvalUncoveredReason,
+  AiOrderingResponse,
+  ListAiOrderingEvalModelsSuccessResponse,
+  PublicMenuDto,
+  SupportedLocale,
+} from '@repo/shared';
+
+export type EvalRunSummary = AiOrderingEvalRunSummaryDto;
+export type EvalRunDetail = AiOrderingEvalRunDetailDto;
+export type EvalRunStatus = AiOrderingEvalRunStatus;
+export type EvalConversationSummary = AiOrderingEvalConversationSummaryDto;
+export type EvalConversationDetail = AiOrderingEvalConversationDetailDto;
+export type EvalConversationStatus = AiOrderingEvalConversationStatus;
+export type EvalStopReason = AiOrderingEvalStopReason;
+export type EvalCartGrade = AiOrderingEvalCartGrade;
+export type EvalGoal = AiOrderingEvalGoal;
+export type EvalTurn = AiOrderingEvalTurnDto;
+export type EvalAssistantResponse = AiOrderingResponse;
+export type EvalMenu = PublicMenuDto;
+export type EvalLocale = SupportedLocale;
+export type EvalPromptPrelude =
+  AiOrderingEvalRunDetailDto['promptPreludes'][number];
+export type EvalModelChoice = AiOrderingEvalModelChoice;
+export type EvalModels = ListAiOrderingEvalModelsSuccessResponse['data'];
+export type EvalRule = AiOrderingEvalRuleDto;
+export type EvalRuleAction = AiOrderingEvalRuleAction;
+export type EvalGroup = AiOrderingEvalGroupDto;
+export type EvalCoverage = AiOrderingEvalGoalCoverageDto;
+export type EvalUncoveredReason = AiOrderingEvalUncoveredReason;
+
+/** A drawn batch, with the store it was drawn for. */
+export type EvalGoalBatch = {
+  storeId: string;
+  goals: EvalGoal[];
+  coverage: EvalCoverage;
+  menu: EvalMenu;
+};
+
+export type {
+  CancelAiOrderingEvalRunSuccessResponse,
+  DeleteAiOrderingEvalGroupSuccessResponse,
+  DeleteAiOrderingEvalRuleSuccessResponse,
+  GenerateAiOrderingEvalGoalsRequest,
+  GenerateAiOrderingEvalGoalsSuccessResponse,
+  GetAiOrderingEvalConversationSuccessResponse,
+  GetAiOrderingEvalRunSuccessResponse,
+  ListAiOrderingEvalGroupsSuccessResponse,
+  ListAiOrderingEvalModelsSuccessResponse,
+  ListAiOrderingEvalRulesSuccessResponse,
+  ListAiOrderingEvalRunsSuccessResponse,
+  SaveAiOrderingEvalGroupRequest,
+  SaveAiOrderingEvalGroupSuccessResponse,
+  SaveAiOrderingEvalRuleRequest,
+  SaveAiOrderingEvalRuleSuccessResponse,
+  StartAiOrderingEvalRunRequest,
+  StartAiOrderingEvalRunSuccessResponse,
+} from '@repo/shared';

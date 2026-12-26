@@ -1,5 +1,5 @@
 import { useLocation, useParams } from 'react-router';
-import { MessagesSquare, Plus, Store } from 'lucide-react';
+import { FlaskConical, MessagesSquare, Plus, Store } from 'lucide-react';
 import { useAppTranslation } from '@/app/i18n';
 import { PATHS } from '@/app/routing/paths';
 import type { StoreListItem as StoreModel } from '@/models/store';
@@ -108,16 +108,31 @@ export function StoreListPage() {
       header: '',
       align: 'right',
       render: (store) => (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            vm.goToAiConversations(store.id);
-          }}
-        >
-          <MessagesSquare className="mr-2 h-4 w-4" />
-          {tDefault('admin.aiOrdering.conversationsTitle', 'Assistant conversations')}
-        </Button>
+        <div className="flex justify-end gap-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              vm.goToAiConversations(store.id);
+            }}
+          >
+            <MessagesSquare className="mr-2 h-4 w-4" />
+            {tDefault(
+              'admin.aiOrdering.conversationsTitle',
+              'Assistant conversations',
+            )}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              vm.goToRunEval(store.id);
+            }}
+          >
+            <FlaskConical className="mr-2 h-4 w-4" />
+            {tDefault('admin.aiOrderingEval.runEval', 'Run eval')}
+          </Button>
+        </div>
       ),
     },
   ];

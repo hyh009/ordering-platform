@@ -11,6 +11,7 @@ export {
   sendAiOrderingMessageSchema,
 } from '@repo/shared';
 
+export { AI_ORDERING_UNANSWERED_REASON_LABELS } from './display';
 export { aiOrderingModel } from './model';
 export { proposalQuantityChanges } from './proposalQuantityChanges';
 export type * from './types';
