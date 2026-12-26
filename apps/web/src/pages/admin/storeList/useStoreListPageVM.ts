@@ -58,11 +58,21 @@ export function useStoreListPageVM(organizationId: string) {
     [navigate],
   );
 
+  const goToRunEval = useCallback(
+    (storeId: string) => {
+      void navigate(
+        PATHS.SUPER_ADMIN.AI_EVAL_RUN_NEW_BUILD(organizationId, storeId),
+      );
+    },
+    [navigate, organizationId],
+  );
+
   return {
     changeLimit,
     error,
     goToAiConversations,
     goToCreate,
+    goToRunEval,
     goToPage,
     isLoading,
     page,

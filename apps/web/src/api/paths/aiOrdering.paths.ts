@@ -1,3 +1,35 @@
+const EVAL = '/v1/admin/ai-ordering';
+const EVAL_RUNS = `${EVAL}/eval-runs`;
+const EVAL_RULES = `${EVAL}/eval-rules`;
+const EVAL_GROUPS = `${EVAL}/eval-groups`;
+
+/** Simulated-guest eval runs, for the platform only. */
+export const adminAiOrderingEvalPaths = {
+  runs: EVAL_RUNS,
+  goals: `${EVAL}/eval-goals`,
+  models: `${EVAL}/eval-models`,
+  rules: EVAL_RULES,
+  groups: EVAL_GROUPS,
+  run(runId: string) {
+    return `${EVAL_RUNS}/${encodeURIComponent(runId)}`;
+  },
+  cancel(runId: string) {
+    return `${EVAL_RUNS}/${encodeURIComponent(runId)}/cancel`;
+  },
+  rerun(runId: string) {
+    return `${EVAL_RUNS}/${encodeURIComponent(runId)}/rerun`;
+  },
+  conversation(runId: string, conversationId: string) {
+    return `${EVAL_RUNS}/${encodeURIComponent(runId)}/conversations/${encodeURIComponent(conversationId)}`;
+  },
+  rule(ruleId: string) {
+    return `${EVAL_RULES}/${encodeURIComponent(ruleId)}`;
+  },
+  group(groupId: string) {
+    return `${EVAL_GROUPS}/${encodeURIComponent(groupId)}`;
+  },
+};
+
 /**
  * The platform's read of a store's assistant conversations.
  *

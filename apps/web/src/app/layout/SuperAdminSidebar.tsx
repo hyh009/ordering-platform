@@ -1,4 +1,10 @@
-import { Building2, Leaf, LayoutDashboard, Nut } from 'lucide-react';
+import {
+  Building2,
+  FlaskConical,
+  Leaf,
+  LayoutDashboard,
+  Nut,
+} from 'lucide-react';
 import { useAppTranslation } from '@/app/i18n';
 import { PATHS } from '@/app/routing/paths';
 import { SidebarNavItem } from '@/app/layout/SidebarNavItem';
@@ -22,6 +28,14 @@ export function SuperAdminSidebar() {
             icon={Building2}
             label={tDefault('app.navigation.organizations', 'Organizations')}
             to={PATHS.SUPER_ADMIN.ORGANIZATIONS}
+          />
+          <SidebarNavItem
+            icon={FlaskConical}
+            label={tDefault(
+              'app.navigation.aiOrderingEvals',
+              'Assistant evals',
+            )}
+            to={PATHS.SUPER_ADMIN.AI_EVAL_RUNS}
           />
           <SidebarNavItem
             icon={Nut}

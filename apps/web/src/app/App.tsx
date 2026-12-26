@@ -161,6 +161,39 @@ const AdminAiOrderingConversationDetailPage = lazyPage(
     ),
   'AdminAiOrderingConversationDetailPage',
 );
+const AdminAiOrderingEvalRunListPage = lazyPage(
+  () =>
+    import(
+      '@/pages/admin/aiOrderingEvalRunList/AdminAiOrderingEvalRunListPage'
+    ),
+  'AdminAiOrderingEvalRunListPage',
+);
+const AdminAiOrderingEvalRunStartPage = lazyPage(
+  () =>
+    import(
+      '@/pages/admin/aiOrderingEvalRunStart/AdminAiOrderingEvalRunStartPage'
+    ),
+  'AdminAiOrderingEvalRunStartPage',
+);
+const AdminAiOrderingEvalRunDetailPage = lazyPage(
+  () =>
+    import(
+      '@/pages/admin/aiOrderingEvalRunDetail/AdminAiOrderingEvalRunDetailPage'
+    ),
+  'AdminAiOrderingEvalRunDetailPage',
+);
+const AdminAiOrderingEvalConversationPage = lazyPage(
+  () =>
+    import(
+      '@/pages/admin/aiOrderingEvalConversation/AdminAiOrderingEvalConversationPage'
+    ),
+  'AdminAiOrderingEvalConversationPage',
+);
+const AdminAiOrderingEvalRulesPage = lazyPage(
+  () =>
+    import('@/pages/admin/aiOrderingEvalRules/AdminAiOrderingEvalRulesPage'),
+  'AdminAiOrderingEvalRulesPage',
+);
 const AiOrderingConversationListPage = lazyPage(
   () =>
     import(
@@ -264,6 +297,26 @@ export function App() {
                 <Route
                   element={<AdminAiOrderingConversationDetailPage />}
                   path={PATHS.SUPER_ADMIN.AI_CONVERSATION_DETAIL}
+                />
+                <Route
+                  element={<AdminAiOrderingEvalRunListPage />}
+                  path={PATHS.SUPER_ADMIN.AI_EVAL_RUNS}
+                />
+                <Route
+                  element={<AdminAiOrderingEvalRunStartPage />}
+                  path={PATHS.SUPER_ADMIN.AI_EVAL_RUN_NEW}
+                />
+                <Route
+                  element={<AdminAiOrderingEvalRulesPage />}
+                  path={PATHS.SUPER_ADMIN.AI_EVAL_RULES}
+                />
+                <Route
+                  element={<AdminAiOrderingEvalRunDetailPage />}
+                  path={PATHS.SUPER_ADMIN.AI_EVAL_RUN_DETAIL}
+                />
+                <Route
+                  element={<AdminAiOrderingEvalConversationPage />}
+                  path={PATHS.SUPER_ADMIN.AI_EVAL_CONVERSATION}
                 />
                 <Route
                   element={<AllergenListPage />}

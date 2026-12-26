@@ -43,6 +43,13 @@ export const ADMIN_FAILURE_PRESENTATION: Record<
   server: { action: 'inline', load: 'page' },
   unknown: { action: 'inline', load: 'page' },
   'user-disabled': { action: 'inline', load: 'page' },
+  // Cancel on a run that stopped on its own: no form to host it.
+  'run-not-active': { action: 'toast', load: 'page' },
+  'model-unavailable': { action: 'inline', load: 'page' },
+  'read-only': { action: 'inline', load: 'page' },
+  'rule-in-use': { action: 'modal', load: 'page' },
+  'group-rule-unknown': { action: 'inline', load: 'page' },
+  'group-other-store': { action: 'inline', load: 'page' },
 };
 
 // Resolve a primary-load failure to its load directive. This only returns the

@@ -27,6 +27,19 @@ export const PATHS = {
       '/admin/stores/:storeId/ai-ordering/conversations/:conversationId',
     AI_CONVERSATION_DETAIL_BUILD: (storeId: string, conversationId: string) =>
       `/admin/stores/${storeId}/ai-ordering/conversations/${conversationId}`,
+    AI_EVAL_RUNS: '/admin/ai-ordering/eval-runs',
+    AI_EVAL_RUN_NEW: '/admin/ai-ordering/eval-runs/new',
+    AI_EVAL_RUN_NEW_BUILD: (organizationId: string, storeId: string) =>
+      `/admin/ai-ordering/eval-runs/new?${new URLSearchParams({ organizationId, storeId }).toString()}`,
+    AI_EVAL_RUN_DETAIL: '/admin/ai-ordering/eval-runs/:runId',
+    AI_EVAL_RUN_DETAIL_BUILD: (runId: string) =>
+      `/admin/ai-ordering/eval-runs/${runId}`,
+    AI_EVAL_CONVERSATION:
+      '/admin/ai-ordering/eval-runs/:runId/conversations/:conversationId',
+    AI_EVAL_CONVERSATION_BUILD: (runId: string, conversationId: string) =>
+      `/admin/ai-ordering/eval-runs/${runId}/conversations/${conversationId}`,
+    // Under the runs path, so the one sidebar entry stays lit on both pages.
+    AI_EVAL_RULES: '/admin/ai-ordering/eval-runs/rules',
     ALLERGENS: '/admin/allergens',
     DIETARY_MARKERS: '/admin/dietary-markers',
   },

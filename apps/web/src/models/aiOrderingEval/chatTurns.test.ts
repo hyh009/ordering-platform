@@ -1,0 +1,247 @@
+import { describe, expect, it } from 'vitest';
+
+import { toEvalChatTurns } from './chatTurns';
+import { buildEvalMenuNames } from './menuNames';
+
+import type { EvalMenu, EvalTurn } from './types';
+
+const menu: EvalMenu = {
+  groups: [
+    {
+      category: null,
+      products: [
+        {
+          id: 'prod-tea',
+          categoryIds: [],
+          name: { 'zh-TW': '紅茶', en: 'Black tea' },
+          imageUrls: [],
+          price: 30,
+          tagIds: [],
+          allergenIds: [],
+          dietaryMarkerIds: [],
+          modifierIds: ['mod-sugar'],
+          isSoldOut: false,
+        },
+      ],
+    },
+  ],
+  modifiers: [
+    {
+      id: 'mod-sugar',
+      name: { en: 'Sweetness' },
+      selectionType: 'single_choice',
+      minSelect: 1,
+      maxSelect: 1,
+      options: [
+        {
+          id: 'opt-half',
+          name: { en: 'Half sugar' },
+          priceAdjustment: 0,
+          isDefault: false,
+          isSoldOut: false,
+        },
+      ],
+    },
+  ],
+  tags: [],
+  allergens: [],
+  dietaryMarkers: [],
+};
+const names = buildEvalMenuNames(menu, 'en');
+
+const simulator = (
+  message: string,
+  extra: { leaves?: boolean; decision?: 'accept' | 'reject' } = {},
+): EvalTurn['events'][number] => ({
+  type: 'simulator',
+  raw: message,
+  reply: {
+    message,
+    leaves: extra.leaves ?? false,
+    ...(extra.decision
+      ? {
+          card: {
+            decisions: [extra.decision],
+            picks: [],
+            malformedPicks: [],
+          },
+        }
+      : {}),
+  },
+  attempts: 1,
+  durationMs: 1,
+});
+
+const turn = (
+  turnNumber: number,
+  events: EvalTurn['events'],
+  cartAfter: EvalTurn['cartAfter'] = [],
+): EvalTurn => ({ turnNumber, events, cartAfter });
+
+describe('toEvalChatTurns', () => {
+  it('shows a pressed button by the label the earlier reply offered', () => {
+    const rows = toEvalChatTurns(
+      [
+        turn(1, [
+          simulator('tea'),
+          {
+            type: 'assistant',
+            message: 'tea',
+            response: {
+              type: 'choices',
+              reply: 'Which?',
+              promptId: 'prompt-1',
+              question: 'Which tea?',
+              inputMode: 'single_choice',
+              options: [{ id: 'a', label: 'Black tea' }],
+              allowFreeText: true,
+            },
+            durationMs: 1,
+          },
+        ]),
+        turn(2, [
+          simulator('Black tea'),
+          {
+            type: 'assistant',
+            message: 'Black tea',
+            answer: { promptId: 'prompt-1', optionId: 'a' },
+            response: { type: 'message', reply: 'Done.' },
+            durationMs: 1,
+          },
+        ]),
+      ],
+      names,
+    );
+
+    expect(rows[1]?.items[0]).toEqual({ kind: 'button', label: 'Black tea' });
+  });
+
+  it('names a decision and drops the text written beside an accept', () => {
+    const [, row] = toEvalChatTurns(
+      [
+        turn(1, [
+          {
+            type: 'assistant',
+            message: 'tea',
+            response: {
+              type: 'proposal',
+              reply: 'Add it?',
+              proposalId: 'p-1',
+              confirmationRequired: true,
+              operations: [
+                {
+                  type: 'add_item',
+                  operationId: 'op-1',
+                  summary: 'Black tea x1',
+                  item: {
+                    productId: 'prod-tea',
+                    quantity: 1,
+                    selectedOptions: [],
+                  },
+                },
+              ],
+            },
+            durationMs: 1,
+          },
+        ]),
+        turn(
+          2,
+          [
+            simulator('thanks', { decision: 'accept', leaves: true }),
+            {
+              type: 'decision',
+              proposalId: 'p-1',
+              decision: 'accept',
+              resolvedChoices: [
+                {
+                  operationId: 'op-1',
+                  modifierId: 'mod-sugar',
+                  optionIds: ['opt-half'],
+                },
+              ],
+              durationMs: 1,
+            },
+            { type: 'guard', kind: 'end_after_answer', detail: 'deferred' },
+          ],
+          [
+            {
+              itemId: 'item-1',
+              productId: 'prod-tea',
+              quantity: 1,
+              optionIds: ['opt-half', 'opt-gone'],
+            },
+          ],
+        ),
+      ],
+      names,
+    );
+
+    expect(row?.items).toEqual([
+      {
+        kind: 'decision',
+        decision: 'accept',
+        choices: [
+          {
+            operation: 'Black tea x1',
+            modifier: 'Sweetness',
+            options: ['Half sugar'],
+          },
+        ],
+      },
+      { kind: 'leave' },
+      { kind: 'guard', detail: 'deferred' },
+    ]);
+    expect(row?.cartAfter).toEqual([
+      { name: 'Black tea', quantity: 1, options: ['Half sugar', 'opt-gone'] },
+    ]);
+  });
+
+  it('shows a card answer that never took effect', () => {
+    const [accepted, rejected] = toEvalChatTurns(
+      [
+        turn(1, [simulator('', { decision: 'accept' })]),
+        turn(2, [simulator('coffee instead', { decision: 'reject' })]),
+      ],
+      names,
+    );
+
+    expect(accepted?.items).toEqual([
+      { kind: 'decision_incomplete', decision: 'accept' },
+    ]);
+    expect(rejected?.items).toEqual([
+      { kind: 'decision_incomplete', decision: 'reject' },
+      { kind: 'guest', text: 'coffee instead', answered: false },
+    ]);
+  });
+
+  it('counts retries, and shows the replies of a turn with no usable one', () => {
+    const invalid = (turnNumber: number, attempt: number) => ({
+      turnNumber,
+      attempt,
+      raw: `bad ${turnNumber}.${attempt}`,
+      error: 'no message',
+    });
+
+    const rows = toEvalChatTurns([turn(1, [simulator('tea')])], names, {
+      invalidOutputs: [invalid(1, 1), invalid(2, 1), invalid(2, 2)],
+      tracedTurns: [1, 2, 3],
+    });
+
+    expect(rows[0]).toMatchObject({ turnNumber: 1, retries: 1 });
+    expect(rows[0]?.items).toEqual([
+      { kind: 'guest', text: 'tea', answered: false },
+    ]);
+    expect(rows.slice(1)).toEqual([
+      {
+        turnNumber: 2,
+        items: [
+          { kind: 'unusable', text: 'bad 2.1', reason: 'no message' },
+          { kind: 'unusable', text: 'bad 2.2', reason: 'no message' },
+        ],
+        cartAfter: null,
+        retries: 0,
+      },
+      { turnNumber: 3, items: [], cartAfter: null, retries: 0 },
+    ]);
+  });
+});
