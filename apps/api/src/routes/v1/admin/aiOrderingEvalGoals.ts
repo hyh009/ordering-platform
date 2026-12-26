@@ -23,7 +23,7 @@ router.use(requireAuth, requireSuperAdmin());
  *   schemas:
  *     AiOrderingEvalGoalCoverage:
  *       type: object
- *       required: [sampled, skipped, rules, sizes, cappedByMenu, quantities, optionPairs, neverPicked, unorderable]
+ *       required: [sampled, skipped, rules, stylePairs, defaultStyles, sizes, cappedByMenu, quantities, optionPairs, neverPicked, unorderable]
  *       properties:
  *         sampled:
  *           type: integer
@@ -32,9 +32,44 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: integer
  *           description: Goals the menu could not fill.
  *         rules:
- *           type: object
- *           additionalProperties:
- *             type: integer
+ *           type: array
+ *           description: Every selected rule, those in no goal included.
+ *           items:
+ *             type: object
+ *             required: [id, name, count]
+ *             properties:
+ *               id:
+ *                 type: string
+ *               name:
+ *                 type: string
+ *               count:
+ *                 type: integer
+ *               reason:
+ *                 type: string
+ *                 description: Only when count is 0.
+ *                 enum: [sold_out_not_included, nothing_sold_out, menu_too_small, no_changeable_option, not_enough_goals, dropped]
+ *         stylePairs:
+ *           type: array
+ *           description: Tested rules seen with a value of a selected style.
+ *           items:
+ *             type: object
+ *             required: [ruleId, style, value, count]
+ *             properties:
+ *               ruleId:
+ *                 type: string
+ *               style:
+ *                 type: string
+ *                 enum: [delivery, naming, tone, options]
+ *               value:
+ *                 type: string
+ *               count:
+ *                 type: integer
+ *         defaultStyles:
+ *           type: array
+ *           description: Styles with no rule selected whose default some goal used.
+ *           items:
+ *             type: string
+ *             enum: [delivery, naming, tone, options]
  *         sizes:
  *           type: object
  *           additionalProperties:
@@ -86,9 +121,10 @@ router.use(requireAuth, requireSuperAdmin());
  *       - Admin / AI Ordering
  *     summary: Draw a batch of simulated-guest goals for a store
  *     description: >
- *       Draws from the shipped small or large orders template and the store's
- *       menu, with a new seed on every call. No model is called and nothing is
- *       stored. The goals can be sent as they are to start an eval run. A menu
+ *       Tests the rules of the chosen groups on the store's menu, spread evenly
+ *       over the goals, with a new seed on every call. The small or large
+ *       orders template decides only order sizes and quantities. No model is
+ *       called and nothing is stored. The goals can be sent as they are to start an eval run. A menu
  *       that yields no goals gives an empty list.
  *     security:
  *       - bearerAuth: []
@@ -109,8 +145,17 @@ router.use(requireAuth, requireSuperAdmin());
  *                 type: boolean
  *                 default: true
  *                 description: >
- *                   Draw sold-out goals at the template's weight. Ignored when
- *                   the store has nothing sold out.
+ *                   Whether a sold-out rule may be drawn. Off, or with nothing
+ *                   sold out, coverage says why the rule has no goal.
+ *               groupIds:
+ *                 type: array
+ *                 maxItems: 50
+ *                 uniqueItems: true
+ *                 items:
+ *                   type: string
+ *                 description: >
+ *                   Groups to test. Left out, every built-in group; empty,
+ *                   plain orders in the default style.
  *               count:
  *                 type: integer
  *                 minimum: 1
@@ -137,12 +182,20 @@ router.use(requireAuth, requireSuperAdmin());
  *                     coverage:
  *                       $ref: '#/components/schemas/AiOrderingEvalGoalCoverage'
  *       400:
- *         description: "`VALIDATION_ERROR`: invalid body"
+ *         description: >
+ *           `VALIDATION_ERROR`: invalid body;
+ *           `AI_ORDERING_EVAL_GROUP_OTHER_STORE`: a group of another store
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/ValidationErrorResponse'
+ *               $ref: '#/components/schemas/ErrorResponse'
  *             examples:
+ *               otherStoreGroup:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: AI_ORDERING_EVAL_GROUP_OTHER_STORE
+ *                   message: The group Drinks belongs to another store
  *               validationError:
  *                 value:
  *                   status: error
@@ -157,12 +210,20 @@ router.use(requireAuth, requireSuperAdmin());
  *       403:
  *         $ref: '#/components/responses/AdminForbidden'
  *       404:
- *         description: "`STORE_NOT_FOUND`: no such store, or the store is not active"
+ *         description: >
+ *           `STORE_NOT_FOUND`: no such store, or the store is not active;
+ *           `AI_ORDERING_EVAL_GROUP_NOT_FOUND`: no such group
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
  *             examples:
+ *               groupNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_GROUP_NOT_FOUND
+ *                   message: Group not found
  *               storeNotFound:
  *                 value:
  *                   status: error

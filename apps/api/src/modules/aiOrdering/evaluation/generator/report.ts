@@ -50,7 +50,17 @@ export function formatBatch(batch: GeneratedBatch): string {
   lines.push(
     '',
     `Coverage of ${coverage.sampled} sampled goal(s), ${coverage.skipped} skipped`,
-    `  rules: ${counts(coverage.rules)}`,
+    '  rules:',
+    ...coverage.rules.map(
+      (rule) =>
+        `    ${rule.name} (${rule.id}): ${rule.count}${rule.reason ? `  <- ${rule.reason}` : ''}`,
+    ),
+    '  rule x style:',
+    ...coverage.stylePairs.map(
+      (pair) =>
+        `    ${pair.ruleId} x ${pair.style}=${pair.value}: ${pair.count}`,
+    ),
+    `  styles left at their default: ${coverage.defaultStyles.join(', ') || '(none)'}`,
     `  order sizes: ${counts(coverage.sizes)} (${coverage.cappedByMenu} capped by the menu)`,
     `  lines by quantity: ${
       Object.entries(coverage.quantities)

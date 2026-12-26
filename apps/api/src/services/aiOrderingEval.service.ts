@@ -4,7 +4,6 @@ import { MemorySaver } from '@langchain/langgraph';
 import { env } from '@src/config/env';
 import { resolveAiOrderingRuntime } from '@src/modules/aiOrdering';
 import {
-  createCatalog,
   generateGoals,
   templateConfig,
 } from '@src/modules/aiOrdering/evaluation/generator';
@@ -28,6 +27,7 @@ import {
 } from '@src/repositories/productModifier/repository';
 import { storeRepository } from '@src/repositories/store/repository';
 import { createAiOrderingService } from '@src/services/aiOrdering.service';
+import { aiOrderingEvalRuleService } from '@src/services/aiOrderingEvalRule.service';
 import { createGuestCartItemOperations } from '@src/services/guestOrdering.service';
 import { publicStoreService } from '@src/services/publicStore.service';
 import { ERROR_CODES } from '@src/utils/errorCode.js';
@@ -35,6 +35,7 @@ import { BadRequestError, NotFoundError } from '@src/utils/errors';
 
 import type {
   AiOrderingEvalModelChoice,
+  AiOrderingEvalRule,
   AiOrderingOperation,
   GenerateAiOrderingEvalGoalsRequest,
   GenerateAiOrderingEvalGoalsSuccessResponse,
@@ -84,6 +85,11 @@ export type AiOrderingEvalServiceDeps = {
   listModifiers: (storeId: string) => Promise<ProductModifierEntity[]>;
   /** The seed one batch of goals is drawn from. */
   newSeed: () => number;
+  /** The rules of the named groups, checked against the store. */
+  selectRules: (
+    storeId: string,
+    groupIds?: string[],
+  ) => Promise<AiOrderingEvalRule[]>;
 };
 
 /** The two models one batch runs on, and the route names they were picked by. */
@@ -165,11 +171,6 @@ function simulatorRoute(choice: AiOrderingEvalModelChoice) {
     : null;
 }
 
-/** The locale only names things; what is sold out does not depend on it. */
-function hasSoldOut(menu: PublicMenuDto): boolean {
-  return createCatalog(menu, 'zh-TW').soldOutTargets.length > 0;
-}
-
 /** Draws goals for a store and runs them against the real assistant. */
 export class AiOrderingEvalService {
   constructor(private readonly deps: AiOrderingEvalServiceDeps) {}
@@ -194,8 +195,9 @@ export class AiOrderingEvalService {
   }
 
   /**
-   * A batch of simulated-guest goals drawn from a shipped template and the
-   * store's menu, with a new seed each time. No model call, nothing written.
+   * A batch of simulated-guest goals testing the rules of the named groups on
+   * the store's menu, with a new seed each time. The template gives the order
+   * sizes and quantities. No model call, nothing written.
    */
   public async generateStoreGoals(
     request: GenerateAiOrderingEvalGoalsRequest,
@@ -204,11 +206,11 @@ export class AiOrderingEvalService {
     const config = templateConfig(request.template, {
       seed: this.deps.newSeed(),
       count: request.count,
-      // With nothing sold out, those goals would be skipped and leave the
-      // batch short.
-      includeSoldOut: request.includeSoldOut && hasSoldOut(menu),
+      rules: await this.deps.selectRules(request.storeId, request.groupIds),
     });
-    const { goals, coverage } = generateGoals(config, menu);
+    const { goals, coverage } = generateGoals(config, menu, {
+      includeSoldOut: request.includeSoldOut,
+    });
 
     return { goals, coverage };
   }
@@ -462,6 +464,8 @@ export function createAiOrderingEvalService(
     listModifiers: (storeId) =>
       productModifierRepository.listByStore({ storeId }),
     newSeed: () => randomInt(2 ** 31),
+    selectRules: (storeId, groupIds) =>
+      aiOrderingEvalRuleService.selectRules(storeId, groupIds),
     ...overrides,
   });
 }

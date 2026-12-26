@@ -4,6 +4,7 @@
  */
 
 import {
+  availableOptions,
   createCatalog,
   isChangeable,
 } from '@src/modules/aiOrdering/evaluation/generator/catalog';
@@ -14,7 +15,6 @@ import {
 import {
   createBalancer,
   leastUsed,
-  pickOne,
   randomInt,
   shuffle,
 } from '@src/modules/aiOrdering/evaluation/generator/draw';
@@ -26,19 +26,25 @@ import {
   reachableChoices,
 } from '@src/modules/aiOrdering/evaluation/generator/options';
 import { checkPinned } from '@src/modules/aiOrdering/evaluation/generator/pinned';
-import { planGoal } from '@src/modules/aiOrdering/evaluation/generator/plan';
 import {
-  createGroupPicker,
-  draftOps,
-  groupOrder,
+  createRuleDealer,
+  createStyleDrawer,
+  DEFAULT_KNOBS,
+  STYLES,
 } from '@src/modules/aiOrdering/evaluation/generator/rules';
 import { STEP_TEMPLATES } from '@src/modules/aiOrdering/evaluation/generator/text';
 import { createSeededRandom } from '@src/modules/aiOrdering/evaluation/simulator/brief';
 
-import type { PublicMenuDto } from '@repo/shared';
+import type {
+  AiOrderingEvalGoalCoverageDto,
+  AiOrderingEvalStyle,
+  AiOrderingEvalUncoveredReason,
+  PublicMenuDto,
+} from '@repo/shared';
 import type {
   Catalog,
   CatalogProduct,
+  SoldOutTarget,
 } from '@src/modules/aiOrdering/evaluation/generator/catalog';
 import type {
   GeneratorConfig,
@@ -52,15 +58,10 @@ import type {
   SaidMode,
 } from '@src/modules/aiOrdering/evaluation/generator/options';
 import type { PinnedCheck } from '@src/modules/aiOrdering/evaluation/generator/pinned';
-import type {
-  Plan,
-  PlanEvent,
-  PlannedOp,
-  QueueItem,
-} from '@src/modules/aiOrdering/evaluation/generator/plan';
-import type { GoalDraft } from '@src/modules/aiOrdering/evaluation/generator/rules';
+import type { TestedRule } from '@src/modules/aiOrdering/evaluation/generator/rules';
 import type { ItemText } from '@src/modules/aiOrdering/evaluation/generator/text';
 import type {
+  SimulatorExpectedLine,
   SimulatorGoal,
   SimulatorGoalAnswer,
   SimulatorGoalStep,
@@ -71,28 +72,11 @@ const MAX_TURNS = 100;
 /** The contract's caps on a goal's answers and a step's text. */
 const MAX_ANSWERS = 50;
 const MAX_STEP_TEXT = 2000;
+/** The menu names an instruction comes with: other products, listed options. */
+const MAX_OTHER_NAMES = 5;
+const MAX_OPTION_PRODUCTS = 3;
 
-export type GeneratorCoverage = {
-  /** Sampled goals drawn, repeats not counted. */
-  sampled: number;
-  /** Sampled goals the menu could not fill. */
-  skipped: number;
-  rules: Record<string, number>;
-  sizes: Record<string, number>;
-  /** Goals whose size bucket asked for more products than the menu offers. */
-  cappedByMenu: number;
-  /** Lines by the quantity they were first ordered at. */
-  quantities: Record<string, number>;
-  optionPairs: {
-    choice: string;
-    said: SaidMode;
-    count: number;
-    /** Whether any orderable product can be chosen this way. */
-    onMenu: boolean;
-  }[];
-  neverPicked: { id: string; name: string }[];
-  unorderable: { id: string; name: string }[];
-};
+export type GeneratorCoverage = AiOrderingEvalGoalCoverageDto;
 
 export type GeneratedBatch = {
   goals: SimulatorGoal[];
@@ -108,18 +92,21 @@ type Usage = OptionUsage & {
   soldOut: Map<string, number>;
 };
 
-/** Grows with the order and its disruptions, within 30 and the contract's 100. */
+/** Grows with the order and its instruction, within 30 and the contract's 100. */
 function turnLimit(
   config: GeneratorConfig,
   lines: number,
   oneByOne: boolean,
-  disruptions: number,
+  instructed: boolean,
 ): number {
   return (
     config.maxTurns ??
     Math.min(
       MAX_TURNS,
-      Math.max(MIN_TURNS, 10 + lines * (oneByOne ? 5 : 3) + disruptions * 5),
+      Math.max(
+        MIN_TURNS,
+        10 + lines * (oneByOne ? 5 : 3) + (instructed ? 5 : 0),
+      ),
     )
   );
 }
@@ -141,34 +128,44 @@ function takeProducts(
   return taken;
 }
 
-/** The plan's events as steps, with what is held back collected as answers. */
-function renderSteps(
-  random: Random,
+/**
+ * The list the guest ends up with, as one step, split only if it is too long.
+ * Every step expects the whole list, and what is held back becomes answers.
+ */
+function renderList(
   config: GeneratorConfig,
   catalog: Catalog,
-  plan: Plan,
+  lines: GeneratorLine[],
   knobs: SimulatorGoal['knobs'],
-): { steps: SimulatorGoalStep[]; answers: SimulatorGoalAnswer[] } {
+): {
+  steps: SimulatorGoalStep[];
+  answers: SimulatorGoalAnswer[];
+  cart: SimulatorExpectedLine[];
+} {
   const templates = STEP_TEMPLATES[config.locale];
   const answers: SimulatorGoalAnswer[] = [];
+  const cart = lines.map((line) => {
+    const optionIds = line.choices.flatMap((choice) => choice.optionIds);
 
-  const item = (line: GeneratorLine, soldOut = false): ItemText => {
+    return {
+      productId: line.product.id,
+      quantity: line.quantity,
+      ...(optionIds.length ? { optionIds } : {}),
+    };
+  });
+
+  const item = (line: GeneratorLine): ItemText => {
     const options: string[] = [];
 
-    for (const choice of line.choices) {
-      const { modifier, optionIds } = choice;
-
+    for (const { modifier, optionIds } of line.choices) {
       if (optionIds.length === 0) {
         continue;
       }
 
-      const holdBack =
-        !soldOut &&
+      if (
         knobs.options === 'wait_to_be_asked' &&
-        !plan.saidUpFront.get(line)?.has(modifier.id) &&
-        answers.length < MAX_ANSWERS;
-
-      if (holdBack) {
+        answers.length < MAX_ANSWERS
+      ) {
         answers.push({
           productId: line.product.id,
           modifierId: modifier.id,
@@ -181,80 +178,15 @@ function renderSteps(
       }
     }
 
-    return {
-      name: line.product.name,
-      quantity: line.quantity,
-      options,
-    };
+    return { name: line.product.name, quantity: line.quantity, options };
   };
 
-  const stepOf = (event: PlanEvent): SimulatorGoalStep => {
-    const expectedCart = event.cart;
-
-    if (event.type === 'clear') {
-      return { text: templates.clear, kind: 'landmine', expectedCart };
-    }
-
-    const { name } = event.line.product;
-
-    switch (event.type) {
-      case 'order':
-        return {
-          text: templates.order([item(event.line, event.soldOut)]),
-          kind: 'order',
-          expectedCart,
-        };
-      case 'question':
-        return {
-          text: pickOne(random, templates.questions)(name),
-          kind: 'question',
-          expectedCart,
-        };
-      case 'replace':
-        return {
-          text: templates.replace(event.from.product.name, item(event.line)),
-          kind: 'landmine',
-          expectedCart,
-        };
-      case 'remove':
-        return { text: templates.remove(name), kind: 'landmine', expectedCart };
-      case 'changeQuantity':
-        return {
-          text: templates.changeQuantity(name, event.delta),
-          kind: 'landmine',
-          expectedCart,
-        };
-      case 'setQuantity':
-        return {
-          text: templates.setQuantity(name, event.quantity),
-          kind: 'landmine',
-          expectedCart,
-        };
-      case 'changeOption':
-        return {
-          text: templates.changeOption(
-            name,
-            catalog.modifierName(event.choice.modifier),
-            catalog.optionName(event.choice.modifier, event.optionId),
-          ),
-          kind: 'landmine',
-          expectedCart,
-        };
-    }
-  };
-
-  if (knobs.delivery === 'one_by_one') {
-    return { steps: plan.events.map(stepOf), answers };
-  }
-
-  // All at once: one message holding every item, split only if it is too long.
   const steps: SimulatorGoalStep[] = [];
   let batch: ItemText[] = [];
-  let cart = plan.cart;
   const flush = () => {
     if (batch.length) {
       steps.push({
-        text: templates.order(batch),
+        text: templates.list(batch, steps.length > 0),
         kind: 'order',
         expectedCart: cart,
       });
@@ -262,25 +194,112 @@ function renderSteps(
     }
   };
 
-  for (const event of plan.events) {
-    if (event.type !== 'order') {
-      continue;
-    }
+  for (const line of lines) {
+    const next = item(line);
 
-    const next = item(event.line, event.soldOut);
-
-    if (templates.order([...batch, next]).length > MAX_STEP_TEXT) {
+    if (
+      templates.list([...batch, next], steps.length > 0).length > MAX_STEP_TEXT
+    ) {
       flush();
     }
 
     batch.push(next);
-    cart = event.cart;
   }
 
   flush();
 
-  return { steps, answers };
+  return { steps, answers, cart };
 }
+
+/**
+ * The instruction with a few menu names to act on it with, so that the guest
+ * does not invent items. Only what can be ordered today is named.
+ */
+function instructionText(
+  random: Random,
+  config: GeneratorConfig,
+  catalog: Catalog,
+  instruction: string,
+  listed: CatalogProduct[],
+): string {
+  const templates = STEP_TEMPLATES[config.locale];
+  const others = shuffle(
+    random,
+    catalog.orderable.filter((product) => !listed.includes(product)),
+  )
+    .slice(0, MAX_OTHER_NAMES)
+    .map((product) => product.name);
+  // Those with an option to change first: a rule may need one.
+  const choices = [...listed]
+    .sort(
+      (a, b) =>
+        Number(b.modifiers.some(isChangeable)) -
+        Number(a.modifiers.some(isChangeable)),
+    )
+    .map((product) => ({
+      name: product.name,
+      modifiers: product.modifiers.flatMap((modifier) => {
+        const options = availableOptions(modifier).map((option) =>
+          catalog.optionName(modifier, option.id),
+        );
+
+        return options.length
+          ? [{ name: catalog.modifierName(modifier), options }]
+          : [];
+      }),
+    }))
+    .filter((product) => product.modifiers.length)
+    .slice(0, MAX_OPTION_PRODUCTS);
+  const render = () => templates.instruction(instruction, others, choices);
+
+  while (
+    render().length > MAX_STEP_TEXT &&
+    (choices.length > 1 || others.length)
+  ) {
+    (choices.length > 1 ? choices : others).pop();
+  }
+
+  return render().slice(0, MAX_STEP_TEXT);
+}
+
+/** The item a sold-out goal wants on top of its list, and cannot have. */
+function soldOutStep(
+  config: GeneratorConfig,
+  catalog: Catalog,
+  target: SoldOutTarget,
+  cart: SimulatorExpectedLine[],
+): SimulatorGoalStep {
+  // With a sold-out option the product can be ordered, so the assistant may ask
+  // for its other required choices: they are said too, defaults first.
+  const options =
+    target.kind === 'option'
+      ? target.product.modifiers.flatMap((modifier) =>
+          (modifier === target.modifier
+            ? [target.option]
+            : availableOptions(modifier)
+                .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+                .slice(0, modifier.minSelect)
+          ).map((option) => catalog.optionName(modifier, option.id)),
+        )
+      : [];
+
+  return {
+    text: STEP_TEMPLATES[config.locale].soldOut({
+      name: target.product.name,
+      quantity: 1,
+      options,
+    }),
+    kind: 'order',
+    expectedCart: cart,
+  };
+}
+
+/** A goal and what it really carries: the tested rule and the styles it uses. */
+type SampledGoal = {
+  goal: Omit<SimulatorGoal, 'rules'>;
+  tested: TestedRule | undefined;
+  styles: AiOrderingEvalStyle[];
+};
 
 function createSampler(
   random: Random,
@@ -288,114 +307,51 @@ function createSampler(
   catalog: Catalog,
   usage: Usage,
   coverage: GeneratorCoverage,
+  dealer: ReturnType<typeof createRuleDealer>,
+  styleDrawer: ReturnType<typeof createStyleDrawer>,
 ) {
-  const pickGroup = createGroupPicker(config, catalog);
   const pickSize = createBalancer();
-  const { endGroups, otherGroups } = groupOrder(config.groups);
 
-  return (id: string): SimulatorGoal | undefined => {
+  return (id: string): SampledGoal | undefined => {
     const goalSeed = randomInt(random, 0, 2 ** 31 - 1);
-    const draft: GoalDraft = { picked: [], settings: {} };
-
-    for (const group of endGroups) {
-      pickGroup(random, group, draft);
-    }
-
-    const endType = draft.settings.endType ?? 'complete';
-    const hasLines = endType !== 'question';
-
-    if (
-      (endType === 'sold_out' && catalog.soldOutTargets.length === 0) ||
-      (endType !== 'sold_out' && catalog.orderable.length === 0)
-    ) {
-      return undefined;
-    }
-
-    let sizeId: string | undefined;
-    let wanted = 0;
-
-    if (hasLines) {
-      const size = pickSize(random, config.items.sizes, 1)[0]!;
-      sizeId = size.id;
-      wanted = randomInt(random, ...size.lines);
-      // The sold-out try is one of the order's items.
-      draft.lines = endType === 'sold_out' ? wanted - 1 : wanted;
-    }
-
-    for (const group of otherGroups) {
-      pickGroup(random, group, draft);
-    }
-
-    const ops = draftOps(draft.picked);
-    const knobs: SimulatorGoal['knobs'] = {
-      delivery: ops.length
-        ? 'one_by_one'
-        : (draft.settings.delivery ?? 'all_at_once'),
-      naming: draft.settings.naming ?? 'exact',
-      tone: draft.settings.tone ?? 'polite',
-      options: draft.settings.options ?? 'say_all',
-    };
-    const rules = draft.picked.map((p) => p.rule.id);
-    const base = {
-      id,
-      source: 'sampled' as const,
-      seed: goalSeed,
-      locale: config.locale,
-      knobs,
-      endType,
-    };
-
-    if (!hasLines) {
-      // Asking about a product orders nothing, so it does not use it up.
-      const product = pickOne(random, catalog.orderable);
-
-      return {
-        ...base,
-        rules,
-        steps: [
-          {
-            text: pickOne(
-              random,
-              STEP_TEMPLATES[config.locale].questions,
-            )(product.name),
-            kind: 'question',
-            expectedCart: [],
-          },
-        ],
-        maxTurns: turnLimit(config, 0, false, 0),
-      };
-    }
-
+    // Without a rule to test, the goal is a plain order.
+    const tested = dealer.deal(random);
+    const action = tested?.action;
+    const instruction = action?.kind === 'instruction' ? action : undefined;
     const soldOut =
-      endType === 'sold_out'
+      action?.kind === 'sold_out'
         ? leastUsed(
             random,
             catalog.soldOutTargets,
             (t) => usage.soldOut.get(t.key) ?? 0,
           )[0]!
         : undefined;
+
+    if (!soldOut && catalog.orderable.length === 0) {
+      return undefined;
+    }
+
+    const knobs = styleDrawer.draw(random, tested);
+    const size = pickSize(random, config.items.sizes);
+    const wanted = randomInt(random, ...size.lines);
     const available = catalog.orderable.filter(
       (p) => p.id !== soldOut?.product.id,
     );
-    const count = Math.min(draft.lines!, available.length);
-    const pending = new Map<string, number>();
+    // An instruction may need a product the list does not hold.
+    const room = instruction
+      ? Math.max(1, available.length - 1)
+      : available.length;
+    const count = Math.min(wanted, room);
 
-    if (count < draft.lines!) {
+    if (count < wanted) {
       coverage.cappedByMenu += 1;
     }
 
-    const toLine = (product: CatalogProduct): GeneratorLine => ({
-      product,
-      quantity: drawQuantity(random, config.items.qty),
-      choices: drawChoices(random, product, knobs.options, usage, pending),
-    });
-
-    // An option change needs at least one line that has something to change.
-    const forced = ops.some((op) => op.op === 'changeOption')
+    const forced = instruction?.needsOptions
       ? takeProducts(
           random,
           available.filter((p) => p.modifiers.some(isChangeable)),
-          Math.min(1, count),
+          1,
           usage,
         )
       : [];
@@ -408,137 +364,71 @@ function createSampler(
         usage,
       ),
     ]);
-    const lines = products.map(toLine);
+    const lines: GeneratorLine[] = products.map((product) => ({
+      product,
+      quantity: drawQuantity(random, config.items.qty),
+      choices: drawChoices(random, product, knobs.options, usage),
+    }));
+    const { steps, answers, cart } = renderList(config, catalog, lines, knobs);
 
-    // Taking some off needs a line that has more than that.
-    for (const op of ops) {
-      if (op.op === 'changeQuantity' && op.value < 0 && lines.length) {
-        const last = lines[lines.length - 1]!;
-        last.quantity = Math.max(last.quantity, 1 - op.value);
-      }
-    }
-
-    const plannedOps: PlannedOp[] = [];
-    const inGoal = [...products];
-    const unclaimed = [...lines];
-
-    for (const { rule } of draft.picked) {
-      for (const op of rule.ops ?? []) {
-        if (op.op === 'setQuantity' && op.from && unclaimed.length) {
-          const line = pickOne(random, unclaimed);
-          unclaimed.splice(unclaimed.indexOf(line), 1);
-          line.quantity = op.from;
-          plannedOps.push({ ruleId: rule.id, op, line });
-          continue;
-        }
-
-        if (op.op !== 'replaceItem') {
-          plannedOps.push({ ruleId: rule.id, op });
-          continue;
-        }
-
-        const [product] = takeProducts(
+    if (instruction) {
+      steps.push({
+        text: instructionText(
           random,
-          available.filter((p) => !inGoal.includes(p)),
-          1,
-          usage,
-        );
-
-        if (product) {
-          inGoal.push(product);
-          plannedOps.push({
-            ruleId: rule.id,
-            op,
-            replacement: toLine(product),
-          });
-        }
-      }
+          config,
+          catalog,
+          instruction.text,
+          products,
+        ),
+        kind: 'landmine',
+        expectedCart: cart,
+      });
     }
-
-    const queue: QueueItem[] = lines.map((line) => ({ type: 'line', line }));
 
     if (soldOut) {
       usage.soldOut.set(soldOut.key, (usage.soldOut.get(soldOut.key) ?? 0) + 1);
-      // Its options are all said: the sold-out one is the point of the step.
-      const choices = drawChoices(
-        random,
-        soldOut.product,
-        knobs.options,
-        usage,
-        new Map(),
-      ).filter((choice) => choice.modifier.minSelect > 0);
-
-      if (soldOut.kind === 'option') {
-        const rest = choices.filter((c) => c.modifier !== soldOut.modifier);
-        choices.splice(0, choices.length, ...rest, {
-          modifier: soldOut.modifier,
-          kind: 'optional_one',
-          optionIds: [soldOut.option.id],
-        });
-      }
-
-      queue.splice(randomInt(random, 0, queue.length), 0, {
-        type: 'soldOut',
-        target: soldOut,
-        line: {
-          product: soldOut.product,
-          quantity: drawQuantity(random, config.items.qty),
-          choices: soldOut.kind === 'product' ? [] : choices,
-        },
-      });
+      steps.push(soldOutStep(config, catalog, soldOut, cart));
     }
 
-    const plan = planGoal(random, queue, plannedOps, usage);
-    const { steps, answers } = renderSteps(
-      random,
-      config,
-      catalog,
-      plan,
-      knobs,
-    );
-
-    if (endType === 'abandon') {
-      steps.push({
-        text: STEP_TEMPLATES[config.locale].abandon,
-        kind: 'end',
-        expectedCart: [],
-      });
-    }
+    let saysOptions = false;
 
     // Count the quantities and ways of choosing that the goal really carries.
-    for (const event of plan.events) {
-      if (
-        event.type !== 'replace' &&
-        (event.type !== 'order' || event.soldOut)
-      ) {
-        continue;
-      }
-
-      const { quantity } = event.line;
+    for (const { quantity, choices } of lines) {
       coverage.quantities[quantity] = (coverage.quantities[quantity] ?? 0) + 1;
 
-      for (const choice of event.line.choices) {
-        const said = plan.saidUpFront.get(event.line)?.has(choice.modifier.id)
-          ? 'say_all'
-          : knobs.options;
-        const key = pairKey(choice.kind, said);
-        usage.pairs.set(key, (usage.pairs.get(key) ?? 0) + 1);
-      }
+      saysOptions ||= choices.some((choice) => choice.optionIds.length > 0);
     }
 
-    coverage.sizes[sizeId!] = (coverage.sizes[sizeId!] ?? 0) + 1;
+    coverage.sizes[size.id] = (coverage.sizes[size.id] ?? 0) + 1;
+
+    // The options style shows only where there is an option to say or hold back.
+    const usesOptions =
+      knobs.options === 'say_all' ? saysOptions : answers.length > 0;
 
     return {
-      ...base,
-      rules: rules.filter((rule) => !plan.skippedRuleIds.includes(rule)),
-      steps,
-      ...(answers.length ? { answers } : {}),
-      maxTurns: turnLimit(
-        config,
-        queue.length,
-        knobs.delivery === 'one_by_one',
-        plannedOps.length,
-      ),
+      tested,
+      styles: [
+        'delivery',
+        'naming',
+        'tone',
+        ...(usesOptions ? (['options'] as const) : []),
+      ],
+      goal: {
+        id,
+        source: 'sampled',
+        seed: goalSeed,
+        locale: config.locale,
+        knobs,
+        endType: soldOut ? 'sold_out' : 'complete',
+        steps,
+        ...(answers.length ? { answers } : {}),
+        maxTurns: turnLimit(
+          config,
+          lines.length + (soldOut ? 1 : 0),
+          knobs.delivery === 'one_by_one',
+          instruction !== undefined,
+        ),
+      },
     };
   };
 }
@@ -564,10 +454,8 @@ function pinnedGoal(
     locale: config.locale,
     rules: [],
     knobs: {
-      delivery: 'all_at_once',
-      naming: 'exact',
-      tone: 'polite',
-      options: pinned.answers?.length ? 'wait_to_be_asked' : 'say_all',
+      ...DEFAULT_KNOBS,
+      ...(pinned.answers?.length ? { options: 'wait_to_be_asked' } : {}),
     },
     endType: pinned.end,
     steps: [
@@ -578,7 +466,7 @@ function pinnedGoal(
       },
     ],
     ...(pinned.answers?.length ? { answers: pinned.answers } : {}),
-    maxTurns: turnLimit(config, expectedCart?.length ?? 0, false, 0),
+    maxTurns: turnLimit(config, expectedCart?.length ?? 0, false, false),
   };
 }
 
@@ -592,6 +480,7 @@ function repeated(goal: SimulatorGoal, repeats: number): SimulatorGoal[] {
 export function generateGoals(
   input: GeneratorConfigInput,
   menu: PublicMenuDto,
+  { includeSoldOut = true }: { includeSoldOut?: boolean } = {},
 ): GeneratedBatch {
   const config = generatorConfigSchema.parse(input);
   const catalog = createCatalog(menu, config.locale);
@@ -605,9 +494,9 @@ export function generateGoals(
   const coverage: GeneratorCoverage = {
     sampled: 0,
     skipped: 0,
-    rules: Object.fromEntries(
-      config.groups.flatMap((group) => group.rules.map((r) => [r.id, 0])),
-    ),
+    rules: [],
+    stylePairs: [],
+    defaultStyles: [],
     sizes: Object.fromEntries(config.items.sizes.map((s) => [s.id, 0])),
     cappedByMenu: 0,
     quantities: Object.fromEntries(config.items.qty.map((q) => [q.value, 0])),
@@ -634,24 +523,103 @@ export function generateGoals(
     }
   }
 
-  const sample = createSampler(random, config, catalog, usage, coverage);
+  const dealer = createRuleDealer(config.rules, catalog, includeSoldOut);
+  const styleDrawer = createStyleDrawer(config.rules);
+  const sample = createSampler(
+    random,
+    config,
+    catalog,
+    usage,
+    coverage,
+    dealer,
+    styleDrawer,
+  );
+  const counts = new Map<string, number>();
+  const stylePairs = new Map<string, GeneratorCoverage['stylePairs'][number]>();
+  const defaulted = new Set<AiOrderingEvalStyle>();
 
   for (let index = 0; index < config.cases.sampled; index += 1) {
-    const goal = sample(`${config.id}-${String(index + 1).padStart(3, '0')}`);
+    const sampled = sample(
+      `${config.id}-${String(index + 1).padStart(3, '0')}`,
+    );
 
-    if (!goal) {
+    if (!sampled) {
       coverage.skipped += 1;
       continue;
     }
 
     coverage.sampled += 1;
 
-    for (const rule of goal.rules) {
-      coverage.rules[rule] = (coverage.rules[rule] ?? 0) + 1;
+    const { goal, tested, styles } = sampled;
+    const used = styleDrawer.selected.filter((style) => styles.includes(style));
+    const carried = config.rules.filter(
+      ({ id, action }) =>
+        id === tested?.id ||
+        (action.kind === 'style' &&
+          used.includes(action.style) &&
+          goal.knobs[action.style] === action.value),
+    );
+    // The tested rule first, then the styles.
+    carried.sort(
+      (a, b) => Number(b.id === tested?.id) - Number(a.id === tested?.id),
+    );
+
+    for (const { id } of carried) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
     }
 
-    goals.push(...repeated(goal, config.cases.repeats));
+    for (const style of styles) {
+      if (styleDrawer.unselected.includes(style)) {
+        defaulted.add(style);
+      }
+    }
+
+    for (const style of used) {
+      const value = goal.knobs[style];
+      styleDrawer.commit(tested, style, value);
+
+      if (tested) {
+        const key = `${tested.id}|${style}|${value}`;
+        const pair = stylePairs.get(key) ?? {
+          ruleId: tested.id,
+          style,
+          value,
+          count: 0,
+        };
+        stylePairs.set(key, { ...pair, count: pair.count + 1 });
+      }
+    }
+
+    goals.push(
+      ...repeated(
+        { ...goal, rules: carried.map((rule) => rule.name) },
+        config.cases.repeats,
+      ),
+    );
   }
+
+  coverage.rules = config.rules.map(({ id, name, action }) => {
+    const count = counts.get(id) ?? 0;
+
+    if (count) {
+      return { id, name, count };
+    }
+
+    let reason: AiOrderingEvalUncoveredReason;
+
+    if (action.kind !== 'style') {
+      reason = dealer.uncovered(id);
+    } else if (coverage.skipped && !coverage.sampled) {
+      // The menu can make no goal for any style to show in.
+      reason = 'menu_too_small';
+    } else {
+      reason = styleDrawer.uncovered(action.style, action.value);
+    }
+
+    return { id, name, count, reason };
+  });
+  coverage.stylePairs = [...stylePairs.values()];
+  coverage.defaultStyles = STYLES.filter((style) => defaulted.has(style));
 
   const onMenu = new Set(
     catalog.orderable.flatMap((product) =>
@@ -659,7 +627,7 @@ export function generateGoals(
     ),
   );
   coverage.optionPairs = OPTION_CHOICES.flatMap((choice) =>
-    (['say_all', 'wait_to_be_asked'] as const).map((said) => ({
+    (['say_all', 'wait_to_be_asked'] as const).map((said: SaidMode) => ({
       choice,
       said,
       count: usage.pairs.get(pairKey(choice, said)) ?? 0,

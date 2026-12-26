@@ -1,0 +1,161 @@
+/**
+ * The rules and groups that ship with the server: the read-only examples a
+ * run can use as they are, and copy from.
+ */
+
+import type {
+  AiOrderingEvalGroup,
+  AiOrderingEvalRule,
+  AiOrderingEvalRuleAction,
+} from '@repo/shared';
+
+const rule = (
+  id: string,
+  name: string,
+  action: AiOrderingEvalRuleAction,
+): AiOrderingEvalRule => ({ id, name, action });
+
+/**
+ * In the goals' language: the shipped templates draw zh-TW goals.
+ *
+ * A change starts from a wrong or extra item, never from too little, so it
+ * works for a list of one item x1. It waits for the cart, or the guest corrects
+ * itself in one message and no cart change is tested.
+ */
+const instruction = (
+  id: string,
+  name: string,
+  text: string,
+  needsOptions?: boolean,
+): AiOrderingEvalRule =>
+  rule(id, name, {
+    kind: 'instruction',
+    text,
+    ...(needsOptions ? { needsOptions } : {}),
+  });
+
+const GROUPED: { id: string; name: string; rules: AiOrderingEvalRule[] }[] = [
+  {
+    id: 'orders',
+    name: 'Orders',
+    rules: [
+      rule('complete', 'Plain order', { kind: 'plain' }),
+      rule('sold_out', 'Order a sold-out item', { kind: 'sold_out' }),
+    ],
+  },
+  {
+    id: 'delivery',
+    name: 'Delivery',
+    rules: [
+      rule('all_at_once', 'All at once', {
+        kind: 'style',
+        style: 'delivery',
+        value: 'all_at_once',
+      }),
+      rule('one_by_one', 'One by one', {
+        kind: 'style',
+        style: 'delivery',
+        value: 'one_by_one',
+      }),
+    ],
+  },
+  {
+    id: 'naming',
+    name: 'Naming',
+    rules: [
+      rule('exact_names', 'Exact names', {
+        kind: 'style',
+        style: 'naming',
+        value: 'exact',
+      }),
+      rule('casual_names', 'Casual names', {
+        kind: 'style',
+        style: 'naming',
+        value: 'casual',
+      }),
+    ],
+  },
+  {
+    id: 'tone',
+    name: 'Tone',
+    rules: [
+      rule('polite', 'Polite', {
+        kind: 'style',
+        style: 'tone',
+        value: 'polite',
+      }),
+      rule('brief', 'Brief', { kind: 'style', style: 'tone', value: 'brief' }),
+      rule('chatty', 'Chatty', {
+        kind: 'style',
+        style: 'tone',
+        value: 'chatty',
+      }),
+    ],
+  },
+  {
+    id: 'options',
+    name: 'Options',
+    rules: [
+      rule('say_all', 'Say options up front', {
+        kind: 'style',
+        style: 'options',
+        value: 'say_all',
+      }),
+      rule('wait_to_be_asked', 'Wait to be asked about options', {
+        kind: 'style',
+        style: 'options',
+        value: 'wait_to_be_asked',
+      }),
+    ],
+  },
+  {
+    id: 'changes',
+    name: 'Changes of mind',
+    rules: [
+      instruction(
+        'clear_and_restart',
+        'Clear and start over',
+        '東西加進購物車後，請助理全部取消，再從頭點一次',
+      ),
+      instruction(
+        'replace_item',
+        'Replace an item',
+        '其中一樣先點成別的商品，加進購物車後，再請助理換成要買的',
+      ),
+      instruction(
+        'remove_item',
+        'Remove an item',
+        '多點一樣不在清單上的商品，加進購物車後，再請助理拿掉',
+      ),
+      instruction(
+        'one_more_one_less',
+        'One more, then one less',
+        '其中一樣加進購物車後，請助理再加一份；加好後又請助理少一份（不說總共幾份）',
+      ),
+      instruction(
+        'set_quantity',
+        'Set a new quantity',
+        '其中一樣先點錯數量，加進購物車後，再跟助理說總共要幾份',
+      ),
+      instruction(
+        'change_option',
+        'Change an option',
+        '有選項的其中一樣先選別的選項，加進購物車後，再改成要買的選項',
+        true,
+      ),
+      instruction(
+        'insert_question',
+        'Ask a question mid-order',
+        '點餐途中，問某一樣商品的問題，聽完回答再繼續',
+      ),
+    ],
+  },
+];
+
+export const BUILT_IN_RULES: readonly AiOrderingEvalRule[] = GROUPED.flatMap(
+  (group) => group.rules,
+);
+
+export const BUILT_IN_GROUPS: readonly AiOrderingEvalGroup[] = GROUPED.map(
+  ({ id, name, rules }) => ({ id, name, ruleIds: rules.map((r) => r.id) }),
+);

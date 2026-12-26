@@ -393,6 +393,25 @@ classDiagram
     Date? finishedAt
   }
 
+  class AiOrderingEvalRule {
+    ObjectId _id
+    string name
+    AiOrderingEvalRuleAction action
+    Date createdAt
+    Date updatedAt
+  }
+
+  class AiOrderingEvalGroup {
+    ObjectId _id
+    string name
+    string[] ruleIds
+    string? storeId
+    Date createdAt
+    Date updatedAt
+  }
+
+  AiOrderingEvalGroup "*" --> "*" AiOrderingEvalRule : ruleIds
+  Store "0..1" --> "*" AiOrderingEvalGroup : storeId
   User "1" --> "*" AuthSession : userId
   User "1" --> "*" OrganizationMembership : userId
   Organization "1" --> "*" OrganizationMembership : organizationId
@@ -444,6 +463,8 @@ classDiagram
   note for Promotion "collection: promotions\nplugin: mongoose-delete\nstore-owned discount definition\nunique: id"
   note for AiOrderingConversation "collection: aiOrderingConversations\nembedded turn snapshots\nNO TTL: retained for review and evaluation\nunique: storeId + cartId + participantId\nindex: storeId + createdAt desc"
   note for AiOrderingEvalRun "collection: aiOrderingEvalRuns\nsuper admin eval batch; menu snapshotted at start\nunique: id\nindex: createdAt desc"
+  note for AiOrderingEvalRule "collection: aiOrderingEvalRules\ncustom rules only; built-in ones ship in code\npublic id: _id"
+  note for AiOrderingEvalGroup "collection: aiOrderingEvalGroups\nno storeId: shared by every store\nruleIds may name built-in rules\npublic id: _id"
   note for AiOrderingEvalConversation "collection: aiOrderingEvalConversations\ncreated pending with its run; turns pushed as they finish\nunique: id\nindex: runId + index"
 ```
 

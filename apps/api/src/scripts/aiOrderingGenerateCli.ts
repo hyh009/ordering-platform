@@ -19,8 +19,8 @@ import type { GeneratorConfig } from '@src/modules/aiOrdering/evaluation/generat
  *
  * The menu is the frozen fixture unless `--store` names a real store, which is
  * read once and not written to. `--out` writes the goals as the JSON
- * `simulate --goals` accepts. `--chance <group>=<0..1>` overrides a group's
- * chance for a focused batch, and `--seed` the config's seed.
+ * `simulate --goals` accepts. `--seed` overrides the config's seed. A config
+ * without `rules` draws the built-in ones.
  */
 
 type Args = {
@@ -28,11 +28,10 @@ type Args = {
   storeId?: string;
   out?: string;
   seed?: number;
-  chances: [string, number][];
 };
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { chances: [] };
+  const args: Args = {};
 
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
@@ -50,9 +49,6 @@ function parseArgs(argv: string[]): Args {
       args.out = value;
     } else if (flag === '--seed') {
       args.seed = Number.parseInt(value, 10);
-    } else if (flag === '--chance') {
-      const [group = '', chance = ''] = value.split('=');
-      args.chances.push([group, Number(chance)]);
     } else {
       continue;
     }
@@ -69,21 +65,9 @@ function readConfig(file: string, args: Args): GeneratorConfig {
     JSON.parse(readFileSync(file, 'utf8')),
   );
 
-  for (const [groupId] of args.chances) {
-    if (!config.groups.some((group) => group.id === groupId)) {
-      throw new Error(`--chance names no group of the config: ${groupId}`);
-    }
-  }
-
   return {
     ...config,
     ...(args.seed !== undefined ? { seed: args.seed } : {}),
-    groups: config.groups.map((group) => ({
-      ...group,
-      chance:
-        args.chances.find(([groupId]) => groupId === group.id)?.[1] ??
-        group.chance,
-    })),
   };
 }
 

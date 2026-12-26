@@ -63,7 +63,7 @@ export type SimulatorGoal = {
   source: 'pinned' | 'sampled';
   seed: number;
   locale: SupportedLocale;
-  /** Rule ids the goal was drawn from, for reporting only. */
+  /** The names of the goal's rules, for reporting; older runs hold ids. */
   rules: string[];
   knobs: SimulatorKnobs;
   endType: SimulatorEndType;
