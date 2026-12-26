@@ -1,200 +1,172 @@
-/** Picking rules from groups: preconditions and exclusions first, then the draw. */
+/**
+ * What each goal tests and how its guest says it: tested rules are dealt evenly
+ * among those the menu allows, and each style's values are spread evenly.
+ */
 
+import { aiOrderingEvalStyles } from '@repo/shared';
 import { isChangeable } from '@src/modules/aiOrdering/evaluation/generator/catalog';
-import { matchesRule } from '@src/modules/aiOrdering/evaluation/generator/config';
 import {
-  createBalancer,
-  weightedOne,
+  leastUsed,
+  shuffle,
 } from '@src/modules/aiOrdering/evaluation/generator/draw';
 
-import type { Catalog } from '@src/modules/aiOrdering/evaluation/generator/catalog';
 import type {
-  GeneratorConfig,
-  GeneratorGroup,
-  GeneratorOp,
-  GeneratorRule,
-} from '@src/modules/aiOrdering/evaluation/generator/config';
+  AiOrderingEvalRule,
+  AiOrderingEvalRuleAction,
+  AiOrderingEvalStyle,
+  AiOrderingEvalUncoveredReason,
+} from '@repo/shared';
+import type { Catalog } from '@src/modules/aiOrdering/evaluation/generator/catalog';
 import type { Random } from '@src/modules/aiOrdering/evaluation/generator/draw';
-import type { SimulatorGoal } from '@src/modules/aiOrdering/evaluation/simulator/types';
+import type { SimulatorKnobs } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
-/** The contract's cap on a goal's steps. */
-const MAX_STEPS = 30;
+export const STYLES = Object.keys(
+  aiOrderingEvalStyles,
+) as AiOrderingEvalStyle[];
 
-export type PickedRule = { group: GeneratorGroup; rule: GeneratorRule };
-
-/** What a goal has collected so far. */
-export type GoalDraft = {
-  picked: PickedRule[];
-  settings: Partial<SimulatorGoal['knobs']> & {
-    endType?: SimulatorGoal['endType'];
-  };
-  /** Real cart lines the goal will order; undefined before the size draw. */
-  lines?: number;
+export const DEFAULT_KNOBS: SimulatorKnobs = {
+  delivery: 'all_at_once',
+  naming: 'exact',
+  tone: 'polite',
+  options: 'say_all',
 };
 
-export function draftOps(picked: PickedRule[]): GeneratorOp[] {
-  return picked.flatMap((p) => p.rule.ops ?? []);
+/** A rule a goal tests: something to do, not a way of talking. */
+export type TestedRule = AiOrderingEvalRule & {
+  action: Exclude<AiOrderingEvalRuleAction, { kind: 'style' }>;
+};
+
+function isTested(rule: AiOrderingEvalRule): rule is TestedRule {
+  return rule.action.kind !== 'style';
 }
 
-function excludedBy(
-  config: GeneratorConfig,
-  a: PickedRule,
-  b: PickedRule,
-): boolean {
-  const matches = (target: string, { group, rule }: PickedRule) =>
-    matchesRule(target, group.id, rule.id);
-
-  return config.constraints.some(
-    ({ when, excludes }) =>
-      (matches(when, a) && excludes.some((t) => matches(t, b))) ||
-      (matches(when, b) && excludes.some((t) => matches(t, a))),
-  );
-}
-
-function canApplyOps(
-  { orderable }: Catalog,
-  lines: number,
-  ops: GeneratorOp[],
-): boolean {
-  if (ops.length === 0) {
-    return true;
-  }
-
-  const destructive = ops.filter(
-    (op) => op.op === 'removeItem' || op.op === 'clearAndRestart',
-  ).length;
-  const replacements = ops.filter((op) => op.op === 'replaceItem').length;
-  const count = Math.min(lines, orderable.length);
-
-  return (
-    count >= 1 &&
-    count >= destructive + 1 &&
-    // Each `from` needs a line of its own.
-    count >= ops.filter((op) => op.op === 'setQuantity' && op.from).length &&
-    // Every line one step, every op one, and room for a sold-out try and an end.
-    count + ops.length + 2 <= MAX_STEPS &&
-    (replacements === 0 || orderable.length >= count + replacements) &&
-    (!ops.some((op) => op.op === 'changeOption') ||
-      orderable.some((product) => product.modifiers.some(isChangeable)))
-  );
-}
-
-function isEligible(
-  config: GeneratorConfig,
+/** Why no goal on this menu can test the rule; `undefined` if one can. */
+function infeasibleReason(
   catalog: Catalog,
-  draft: GoalDraft,
-  candidate: PickedRule,
-): boolean {
-  const { rule } = candidate;
-  const settings: GoalDraft['settings'] = { ...draft.settings };
-
-  for (const [knob, value] of Object.entries(rule.set ?? {})) {
-    const current = settings[knob as keyof GoalDraft['settings']];
-
-    if (current !== undefined && current !== value) {
-      return false;
-    }
-
-    Object.assign(settings, { [knob]: value });
-  }
-
-  if (draft.picked.some((other) => excludedBy(config, candidate, other))) {
-    return false;
-  }
-
-  const ops = draftOps([...draft.picked, candidate]);
-
-  // A disruption means "after this item", so it needs one item per message.
-  if (ops.length && settings.delivery === 'all_at_once') {
-    return false;
-  }
-
-  if (settings.endType === 'question') {
-    return ops.length === 0 && catalog.orderable.length > 0;
-  }
-
-  if (settings.endType === 'sold_out' && catalog.soldOutTargets.length === 0) {
-    return false;
-  }
+  { action }: TestedRule,
+  includeSoldOut: boolean,
+): AiOrderingEvalUncoveredReason | undefined {
+  const { orderable, soldOutTargets } = catalog;
 
   // A sold-out goal can do without real lines; the others cannot.
-  if (catalog.orderable.length === 0 && settings.endType !== 'sold_out') {
-    return false;
+  if (action.kind === 'sold_out') {
+    if (!includeSoldOut) {
+      return 'sold_out_not_included';
+    }
+
+    return soldOutTargets.length ? undefined : 'nothing_sold_out';
   }
 
-  return draft.lines === undefined
-    ? true
-    : canApplyOps(catalog, draft.lines, ops);
+  if (orderable.length === 0) {
+    return 'menu_too_small';
+  }
+
+  return action.kind === 'instruction' &&
+    action.needsOptions &&
+    !orderable.some((product) => product.modifiers.some(isChangeable))
+    ? 'no_changeable_option'
+    : undefined;
 }
 
-export type GroupPicker = (
-  random: Random,
-  group: GeneratorGroup,
-  draft: GoalDraft,
-) => void;
-
-export function createGroupPicker(
-  config: GeneratorConfig,
+/** Deals the tested rules evenly among those the menu allows. */
+export function createRuleDealer(
+  rules: AiOrderingEvalRule[],
   catalog: Catalog,
-): GroupPicker {
-  const balancers = new Map(
-    config.groups.map((group) => [group.id, createBalancer()]),
+  includeSoldOut: boolean,
+) {
+  const tested = rules.filter(isTested);
+  const reasons = new Map(
+    tested.map((rule) => [
+      rule.id,
+      infeasibleReason(catalog, rule, includeSoldOut),
+    ]),
   );
+  const feasible = tested.filter((rule) => !reasons.get(rule.id));
+  const dealt = new Map<string, number>();
 
-  return (random, group, draft) => {
-    if (random() >= group.chance) {
-      return;
-    }
+  return {
+    deal(random: Random): TestedRule | undefined {
+      const rule = leastUsed(random, feasible, (r) => dealt.get(r.id) ?? 0)[0];
 
-    const eligible = (rule: GeneratorRule) =>
-      isEligible(config, catalog, draft, { group, rule });
-    const add = (rule: GeneratorRule) => {
-      draft.picked.push({ group, rule });
-      Object.assign(draft.settings, rule.set);
-    };
-    const candidates = group.rules.filter(eligible);
+      if (rule) {
+        dealt.set(rule.id, (dealt.get(rule.id) ?? 0) + 1);
+      }
 
-    if (candidates.length === 0) {
-      return;
-    }
+      return rule;
+    },
 
-    if (group.mode === 'balanced') {
-      balancers.get(group.id)!(random, candidates, group.pick, (rule) => {
-        // Checked again: an earlier pick of this round may rule it out.
-        if (!eligible(rule)) {
-          return false;
-        }
-
-        add(rule);
-        return true;
-      });
-      return;
-    }
-
-    let remaining = candidates;
-
-    for (let count = 0; count < group.pick && remaining.length; count += 1) {
-      const rule = weightedOne(random, remaining);
-      add(rule);
-      remaining = remaining.filter((r) => r !== rule && eligible(r));
-    }
+    /** Why a tested rule is in no goal: a dealt one always is in its goal. */
+    uncovered(ruleId: string): AiOrderingEvalUncoveredReason {
+      return reasons.get(ruleId) ?? 'not_enough_goals';
+    },
   };
 }
 
-/** End types first, then disruptions, then the rest: each narrows the next. */
-export function groupOrder(groups: GeneratorGroup[]): {
-  endGroups: GeneratorGroup[];
-  otherGroups: GeneratorGroup[];
-} {
-  const setsEnd = (group: GeneratorGroup) =>
-    group.rules.some((rule) => rule.set?.endType !== undefined);
-  const disrupts = (group: GeneratorGroup) =>
-    group.rules.some((rule) => rule.ops?.length);
+const usageKey = (style: AiOrderingEvalStyle, value: string) =>
+  `${style}:${value}`;
+
+/** Draws each goal's knobs from the values the selected style rules name. */
+export function createStyleDrawer(rules: AiOrderingEvalRule[]) {
+  const values = Object.fromEntries(
+    STYLES.map((style) => [
+      style,
+      [
+        ...new Set(
+          rules.flatMap(({ action }) =>
+            action.kind === 'style' && action.style === style
+              ? [action.value]
+              : [],
+          ),
+        ),
+      ],
+    ]),
+  ) as Record<AiOrderingEvalStyle, string[]>;
+  const used = new Map<string, number>();
+  const seen = new Set<string>();
+  const drawn = new Set<string>();
+  const uses = (style: AiOrderingEvalStyle, value: string) =>
+    used.get(usageKey(style, value)) ?? 0;
 
   return {
-    endGroups: groups.filter(setsEnd),
-    otherGroups: groups
-      .filter((group) => !setsEnd(group))
-      .sort((a, b) => Number(disrupts(b)) - Number(disrupts(a))),
+    selected: STYLES.filter((style) => values[style].length),
+    unselected: STYLES.filter((style) => !values[style].length),
+
+    draw(random: Random, tested: TestedRule | undefined): SimulatorKnobs {
+      const knobs: Record<AiOrderingEvalStyle, string> = { ...DEFAULT_KNOBS };
+
+      for (const style of STYLES) {
+        if (values[style].length) {
+          const seenWith = (value: string) =>
+            Number(seen.has(`${tested?.id}|${usageKey(style, value)}`));
+
+          knobs[style] = shuffle(random, values[style]).sort(
+            (a, b) =>
+              uses(style, a) - uses(style, b) || seenWith(a) - seenWith(b),
+          )[0]!;
+        }
+
+        drawn.add(usageKey(style, knobs[style]));
+      }
+
+      return knobs as SimulatorKnobs;
+    },
+
+    /** Counts a value the finished goal really uses. */
+    commit(
+      tested: TestedRule | undefined,
+      style: AiOrderingEvalStyle,
+      value: string,
+    ): void {
+      used.set(usageKey(style, value), uses(style, value) + 1);
+      seen.add(`${tested?.id}|${usageKey(style, value)}`);
+    },
+
+    /** Why a style value is in no goal. */
+    uncovered(
+      style: AiOrderingEvalStyle,
+      value: string,
+    ): AiOrderingEvalUncoveredReason {
+      return drawn.has(usageKey(style, value)) ? 'dropped' : 'not_enough_goals';
+    },
   };
 }

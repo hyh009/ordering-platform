@@ -32,6 +32,33 @@ export const aiOrderingEvalEndTypes = [
   'sold_out',
 ] as const;
 
+/** How a guest says things; the values each style can take. */
+export const aiOrderingEvalStyles = {
+  delivery: ['all_at_once', 'one_by_one'],
+  naming: ['exact', 'casual'],
+  tone: ['polite', 'brief', 'chatty'],
+  options: ['say_all', 'wait_to_be_asked'],
+} as const;
+
+export type AiOrderingEvalStyle = keyof typeof aiOrderingEvalStyles;
+
+/**
+ * A rule's or group's name. A goal keeps the names of its rules, so a name
+ * must fit a goal's `rules` entry.
+ */
+export const aiOrderingEvalNameSchema = z.string().trim().min(1).max(120);
+
+/**
+ * A rule or group id as it is stored. A Mongo id is the same id in any casing,
+ * so it is lower-cased before it is compared or saved.
+ */
+export const aiOrderingEvalStoredId = (id: string) =>
+  /^[0-9a-f]{24}$/i.test(id) ? id.toLowerCase() : id;
+
+export const aiOrderingEvalRefIdSchema = evalIdSchema.transform(
+  aiOrderingEvalStoredId,
+);
+
 const expectedLineSchema = z.object({
   productId: evalIdSchema,
   quantity: z.number().int().min(1).max(99),
@@ -47,12 +74,13 @@ export const aiOrderingEvalGoalSchema = z.object({
   source: z.enum(['pinned', 'sampled']),
   seed: z.number().int(),
   locale: z.enum(supportedLocales),
-  rules: z.array(evalIdSchema).max(50),
+  /** The names of the goal's rules; runs stored earlier hold rule ids. */
+  rules: z.array(aiOrderingEvalNameSchema).max(50),
   knobs: z.object({
-    delivery: z.enum(['all_at_once', 'one_by_one']),
-    naming: z.enum(['exact', 'casual']),
-    tone: z.enum(['polite', 'brief', 'chatty']),
-    options: z.enum(['say_all', 'wait_to_be_asked']),
+    delivery: z.enum(aiOrderingEvalStyles.delivery),
+    naming: z.enum(aiOrderingEvalStyles.naming),
+    tone: z.enum(aiOrderingEvalStyles.tone),
+    options: z.enum(aiOrderingEvalStyles.options),
   }),
   endType: z.enum(aiOrderingEvalEndTypes),
   steps: z
@@ -109,6 +137,18 @@ export const generateAiOrderingEvalGoalsRequestSchema = z.object({
   template: z.enum(aiOrderingEvalGoalTemplates),
   includeSoldOut: z.boolean().default(true),
   count: z.number().int().min(1).max(100).default(20),
+  /**
+   * The groups whose rules are tested. Left out, every built-in group; empty,
+   * ordinary completed orders in the default style.
+   */
+  groupIds: z
+    .array(aiOrderingEvalRefIdSchema)
+    .max(50)
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      'groupIds must be distinct.',
+    )
+    .optional(),
 });
 
 export const aiOrderingEvalRunParamsSchema = z.object({
@@ -424,14 +464,47 @@ export type AiOrderingEvalConversationDetailDto =
     simulatorTrace?: AiOrderingEvalGuestTraceTurnDto[];
   };
 
+/** Why a selected rule is in no goal of the batch. */
+export type AiOrderingEvalUncoveredReason =
+  /** A sold-out rule in a batch that leaves sold-out items out. */
+  | 'sold_out_not_included'
+  /** A sold-out rule on a menu with nothing sold out. */
+  | 'nothing_sold_out'
+  /** The menu has too few orderable products for the rule, or for any goal. */
+  | 'menu_too_small'
+  /** No orderable product has an option that can be changed. */
+  | 'no_changeable_option'
+  /** Other rules, or other values of the style, took every goal. */
+  | 'not_enough_goals'
+  /** A style value that was drawn, but no goal ended up using it. */
+  | 'dropped';
+
+export type AiOrderingEvalRuleCoverageDto = {
+  id: string;
+  name: string;
+  /** Goals carrying the rule, repeats not counted. */
+  count: number;
+  /** Present only when `count` is 0. */
+  reason?: AiOrderingEvalUncoveredReason;
+};
+
 /** What a generated batch of goals covers. */
 export type AiOrderingEvalGoalCoverageDto = {
   /** Goals drawn. */
   sampled: number;
   /** Goals the menu could not fill. */
   skipped: number;
-  /** Goals by rule id. */
-  rules: Record<string, number>;
+  /** Every selected rule, those in no goal included. */
+  rules: AiOrderingEvalRuleCoverageDto[];
+  /** Tested rules seen together with a value of a selected style. */
+  stylePairs: {
+    ruleId: string;
+    style: AiOrderingEvalStyle;
+    value: string;
+    count: number;
+  }[];
+  /** Styles with no rule selected whose plain default some goal used. */
+  defaultStyles: AiOrderingEvalStyle[];
   /** Goals by order size bucket. */
   sizes: Record<string, number>;
   /** Goals whose size bucket asked for more products than the menu offers. */

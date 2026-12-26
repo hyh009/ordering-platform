@@ -39,7 +39,7 @@ export type LineChoice = {
 const MAX_OPTION_IDS = 30;
 
 export type OptionUsage = {
-  /** Committed uses of a choice said this way. */
+  /** Lines drawn with a choice said this way. */
   pairs: Map<string, number>;
   options: Map<string, number>;
 };
@@ -170,25 +170,21 @@ function drawKind(
 }
 
 /**
- * One choice per modifier of the product, preferring the pair furthest behind.
- * `pending` holds the pairs drawn for this goal and not yet committed.
+ * One choice per modifier of the product, preferring the pair furthest behind,
+ * and counted as used.
  */
 export function drawChoices(
   random: Random,
   product: CatalogProduct,
   said: SaidMode,
   usage: OptionUsage,
-  pending: Map<string, number>,
 ): LineChoice[] {
   const choices: LineChoice[] = [];
   let optionCount = 0;
 
   for (const modifier of product.modifiers) {
-    const uses = (kind: OptionChoice) => {
-      const key = pairKey(kind, said);
-
-      return (usage.pairs.get(key) ?? 0) + (pending.get(key) ?? 0);
-    };
+    const uses = (kind: OptionChoice) =>
+      usage.pairs.get(pairKey(kind, said)) ?? 0;
     const kind = drawKind(random, modifier, uses);
 
     if (!kind) {
@@ -200,10 +196,7 @@ export function drawChoices(
       MAX_OPTION_IDS - optionCount,
     );
     optionCount += optionIds.length;
-    pending.set(
-      pairKey(kind, said),
-      (pending.get(pairKey(kind, said)) ?? 0) + 1,
-    );
+    usage.pairs.set(pairKey(kind, said), uses(kind) + 1);
     choices.push({ modifier, kind, optionIds });
   }
 

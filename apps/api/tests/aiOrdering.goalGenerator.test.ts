@@ -5,9 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import { AI_ORDERING_MENU_FIXTURE } from '../src/modules/aiOrdering/evaluation/fixture.js';
 import {
+  BUILT_IN_RULES,
   generateGoals,
   generatorConfigSchema,
+  templateConfig,
 } from '../src/modules/aiOrdering/evaluation/generator/index.js';
+import { gradeFinalCart } from '../src/modules/aiOrdering/evaluation/grading.js';
+import { renderSimulatorBrief } from '../src/modules/aiOrdering/evaluation/simulator/brief.js';
+import { createSimulatorMenu } from '../src/modules/aiOrdering/evaluation/simulator/menu.js';
 
 import type {
   GeneratedBatch,
@@ -16,8 +21,7 @@ import type {
 import type { SimulatorGoal } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
 import type { PublicMenuDto, PublicProductDto } from '@repo/shared';
 
-type Group = NonNullable<GeneratorConfigInput['groups']>[number];
-type Rule = Group['rules'][number];
+type Rule = NonNullable<GeneratorConfigInput['rules']>[number];
 
 const FIXTURE = AI_ORDERING_MENU_FIXTURE;
 
@@ -31,25 +35,36 @@ function config(
     cases: { sampled: 20 },
     locale: 'zh-TW',
     items: { sizes: [{ id: 'only', lines, weight: 1 }] },
+    rules: [],
     ...overrides,
   };
 }
 
-function group(id: string, rules: Rule[], extra: Partial<Group> = {}): Group {
-  return { id, mode: 'balanced', rules, ...extra };
-}
+const builtIn = (...ids: string[]): Rule[] =>
+  ids.map((id) => BUILT_IN_RULES.find((rule) => rule.id === id)!);
 
-const OPTIONS_GROUP = group('options', [
-  { id: 'say_all', set: { options: 'say_all' } },
-  { id: 'wait', set: { options: 'wait_to_be_asked' } },
-]);
+const instruction = (
+  id: string,
+  text = `do ${id}`,
+  needsOptions?: boolean,
+): Rule => ({
+  id,
+  name: `rule ${id}`,
+  action: {
+    kind: 'instruction',
+    text,
+    ...(needsOptions ? { needsOptions } : {}),
+  },
+});
 
-const END_GROUP = group('end', [
-  { id: 'complete', set: { endType: 'complete' } },
-  { id: 'abandon', set: { endType: 'abandon' } },
-  { id: 'question', set: { endType: 'question' } },
-  { id: 'sold_out', set: { endType: 'sold_out' } },
-]);
+const OPTIONS_RULES = builtIn('say_all', 'wait_to_be_asked');
+const ORDER_RULES = builtIn('complete', 'sold_out');
+const INSTRUCTION_RULES = BUILT_IN_RULES.filter(
+  (rule) => rule.action.kind === 'instruction',
+);
+const TESTED_IDS = [...ORDER_RULES, ...INSTRUCTION_RULES].map(
+  (rule) => rule.id,
+);
 
 function product(
   id: string,
@@ -89,13 +104,24 @@ const BIG_MENU = menuOf(
 
 const carts = (goal: SimulatorGoal) =>
   goal.steps.map((step) => step.expectedCart ?? []);
-const orderedIds = (goal: SimulatorGoal) => [
-  ...new Set(carts(goal).flatMap((cart) => cart.map((l) => l.productId))),
-];
+/** The list the guest ends up with. */
+const list = (goal: SimulatorGoal) => goal.steps.at(-1)!.expectedCart!;
+const orderedIds = (goal: SimulatorGoal) =>
+  list(goal).map((line) => line.productId);
 
 function spread(counts: number[]): number {
   return Math.max(...counts) - Math.min(...counts);
 }
+
+const ruleCounts = (batch: GeneratedBatch) =>
+  Object.fromEntries(batch.coverage.rules.map((rule) => [rule.id, rule.count]));
+
+const reasons = (batch: GeneratedBatch) =>
+  Object.fromEntries(
+    batch.coverage.rules
+      .filter((rule) => rule.reason)
+      .map((rule) => [rule.id, rule.reason]),
+  );
 
 function expectParsable(batch: GeneratedBatch) {
   for (const goal of batch.goals) {
@@ -106,7 +132,7 @@ function expectParsable(batch: GeneratedBatch) {
 describe('AI ordering goal generator', () => {
   describe('batch', () => {
     it('is the same for the same config and menu, and differs by seed', () => {
-      const input = config({ groups: [OPTIONS_GROUP, END_GROUP] });
+      const input = config({ rules: [...BUILT_IN_RULES] });
       const first = generateGoals(input, FIXTURE);
 
       expect(generateGoals(input, FIXTURE)).toEqual(first);
@@ -132,116 +158,466 @@ describe('AI ordering goal generator', () => {
       expect(goals[2]).toEqual({ ...goals[0], id: 'suite-001-r3' });
     });
 
-    it('rejects a constraint that names no rule', () => {
+    it('draws the built-in rules when the config names none', () => {
+      const { rules: _rules, ...input } = config();
+
+      expect(
+        generateGoals(input, FIXTURE).coverage.rules.map((rule) => rule.id),
+      ).toEqual(BUILT_IN_RULES.map((rule) => rule.id));
+    });
+
+    it('rejects two rules with one id', () => {
       expect(
         generatorConfigSchema.safeParse(
-          config({
-            groups: [group('g', [{ id: 'a' }])],
-            constraints: [{ when: 'a', excludes: ['nope'] }],
-          }),
+          config({ rules: builtIn('polite', 'polite') }),
         ).success,
       ).toBe(false);
     });
   });
 
-  describe('groups', () => {
-    const rules = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ id }));
+  describe('the list', () => {
+    it.each(['small_orders', 'large_orders'] as const)(
+      'is the expected cart on every step, with every rule (%s)',
+      (template) => {
+        const batch = generateGoals(
+          templateConfig(template, {
+            seed: 3,
+            count: 100,
+            rules: [...BUILT_IN_RULES],
+          }),
+          FIXTURE,
+        );
+        const menu = createSimulatorMenu(FIXTURE, 'zh-TW');
 
-    it.each([20, 200])('spreads balanced picks evenly at N=%i', (sampled) => {
-      const { coverage } = generateGoals(
-        config({ cases: { sampled }, groups: [group('g', rules)] }),
-        FIXTURE,
+        expectParsable(batch);
+        expect(Math.min(...Object.values(ruleCounts(batch)))).toBeGreaterThan(
+          0,
+        );
+
+        for (const goal of batch.goals) {
+          for (const cart of carts(goal)) {
+            expect(cart).toEqual(list(goal));
+          }
+
+          const [first] = goal.steps;
+          expect(first!.kind).toBe('order');
+          expect(first!.text).toMatch(/^最後要買的是：/);
+
+          for (const line of list(goal)) {
+            expect(first!.text).toContain(
+              `${menu.productName(line.productId)} x${line.quantity}`,
+            );
+          }
+        }
+      },
+    );
+
+    it('is split over steps only when it is too long for one', () => {
+      const long = menuOf(
+        Array.from({ length: 30 }, (_, index) =>
+          product(`p${index}`, {
+            name: { 'zh-TW': `${index}${'長'.repeat(150)}` },
+          }),
+        ),
+      );
+      const batch = generateGoals(
+        config({ rules: [instruction('one')] }, [20, 20]),
+        long,
       );
 
-      expect(spread(Object.values(coverage.rules))).toBeLessThanOrEqual(1);
+      expectParsable(batch);
+
+      for (const goal of batch.goals) {
+        const orders = goal.steps.filter((step) => step.kind === 'order');
+        expect(orders.length).toBeGreaterThan(1);
+        expect(orders[0]!.text).toMatch(/^最後要買的是：/);
+
+        for (const later of orders.slice(1)) {
+          expect(later.text).toMatch(/^最後要買的還有：/);
+        }
+
+        for (const cart of carts(goal)) {
+          expect(cart).toHaveLength(20);
+          expect(cart).toEqual(list(goal));
+        }
+      }
+    });
+  });
+
+  describe('tested rules', () => {
+    const TWO = [instruction('one'), instruction('two')];
+
+    it('splits 20 goals 10 and 10 over two instruction rules', () => {
+      const batch = generateGoals(config({ rules: TWO }), FIXTURE);
+
+      expect(ruleCounts(batch)).toEqual({ one: 10, two: 10 });
     });
 
-    it('follows weights as long-run shares', () => {
-      const { coverage } = generateGoals(
-        config({
-          cases: { sampled: 100 },
-          groups: [
-            group(
-              'g',
-              [
-                { id: 'common', weight: 8 },
-                { id: 'rare', weight: 2 },
-              ],
-              { balanceBy: 'weight' },
-            ),
-          ],
-        }),
-        FIXTURE,
-      );
+    it.each([1, 2, 3, 4, 5])(
+      'covers every feasible rule evenly (seed %i)',
+      (seed) => {
+        const batch = generateGoals(
+          config({ seed, rules: [...BUILT_IN_RULES] }, [1, 2]),
+          FIXTURE,
+        );
+        const counts = ruleCounts(batch);
+        const tested = TESTED_IDS.map((id) => counts[id]!);
 
-      expect(coverage.rules).toEqual({ common: 80, rare: 20 });
-    });
+        expect(Math.min(...tested)).toBeGreaterThan(0);
+        expect(spread(tested)).toBeLessThanOrEqual(1);
+        expect(tested.reduce((sum, count) => sum + count, 0)).toBe(20);
+      },
+    );
 
-    it('never picks a group at chance 0 and always at chance 1', () => {
-      const { coverage } = generateGoals(
-        config({
-          groups: [
-            group('never', [{ id: 'n' }], { chance: 0 }),
-            group('always', [{ id: 'y' }], { chance: 1 }),
-          ],
-        }),
-        FIXTURE,
-      );
-
-      expect(coverage.rules).toEqual({ n: 0, y: 20 });
-    });
-
-    it('honours exclusions between rules, whichever is picked first', () => {
+    it('follows the list with the instruction, as written', () => {
       const { goals } = generateGoals(
-        config({
-          cases: { sampled: 60 },
-          groups: [
-            group('a', [{ id: 'a1' }, { id: 'a2' }], { mode: 'random' }),
-            group('b', [{ id: 'b1' }, { id: 'b2' }], { mode: 'random' }),
-          ],
-          constraints: [
-            { when: 'b1', excludes: ['a1'] },
-            { when: 'a:a2', excludes: ['b2'] },
-          ],
-        }),
+        config({ rules: [instruction('one', '先問一下再點')] }),
         FIXTURE,
       );
 
       for (const goal of goals) {
-        expect(goal.rules.includes('a1') && goal.rules.includes('b1')).toBe(
-          false,
-        );
-
-        expect(goal.rules.includes('a2') && goal.rules.includes('b2')).toBe(
-          false,
-        );
+        expect(goal.endType).toBe('complete');
+        expect(goal.steps.map((step) => step.kind)).toEqual([
+          'order',
+          'landmine',
+        ]);
+        expect(goal.steps[1]!.text).toMatch(/^過程中：先問一下再點\n/);
       }
-
-      expect(goals.some((goal) => goal.rules.includes('a2'))).toBe(true);
     });
 
-    it('filters rules whose preconditions fail before picking', () => {
-      const { coverage } = generateGoals(
-        config(
-          {
-            groups: [
-              group('landmines', [
-                { id: 'remove', ops: [{ op: 'removeItem' }] },
-                { id: 'clear', ops: [{ op: 'clearAndRestart' }] },
-                { id: 'question', ops: [{ op: 'insertQuestion' }] },
-                { id: 'option', ops: [{ op: 'changeOption' }] },
-              ]),
-            ],
-          },
-          [1, 1],
+    it('wants the sold-out item on top of the list, never in the cart', () => {
+      const batch = generateGoals(
+        config({ cases: { sampled: 40 }, rules: builtIn('sold_out') }),
+        FIXTURE,
+      );
+
+      expectParsable(batch);
+
+      for (const goal of batch.goals) {
+        const [order, wish] = goal.steps;
+
+        expect(goal.endType).toBe('sold_out');
+        expect(goal.steps).toHaveLength(2);
+        expect(wish!.kind).toBe('order');
+        expect(wish!.text).toMatch(/^想點 .+ x1.*，賣完就算了$/);
+        expect(wish!.text).toMatch(/香雞排|大辣/);
+        expect(order!.text).not.toMatch(/香雞排|大辣/);
+        expect(wish!.expectedCart).toEqual(order!.expectedCart);
+        expect(order!.expectedCart).toHaveLength(2);
+        expect(JSON.stringify(carts(goal))).not.toContain('prod-fried-chicken');
+        expect(JSON.stringify(carts(goal))).not.toContain('opt-spice-hot');
+      }
+    });
+
+    it('names every required choice of a product with a sold-out option', () => {
+      const option = (
+        id: string,
+        extra: { isDefault?: boolean; isSoldOut?: boolean } = {},
+      ) => ({
+        id,
+        name: { 'zh-TW': id },
+        priceAdjustment: 0,
+        isDefault: false,
+        isSoldOut: false,
+        ...extra,
+      });
+      const modifier = (
+        id: string,
+        minSelect: number,
+        options: ReturnType<typeof option>[],
+      ) => ({
+        id,
+        name: { 'zh-TW': id },
+        selectionType: 'single_choice' as const,
+        minSelect,
+        maxSelect: 1,
+        options,
+      });
+      const { goals } = generateGoals(
+        config({
+          rules: [...builtIn('sold_out'), ...builtIn('wait_to_be_asked')],
+        }),
+        menuOf(
+          [product('tea', { modifierIds: ['sugar', 'ice', 'topping'] })],
+          [
+            modifier('sugar', 1, [
+              option('無糖'),
+              option('全糖', { isDefault: true }),
+            ]),
+            modifier('ice', 1, [
+              option('熱', { isSoldOut: true }),
+              option('正常冰'),
+            ]),
+            modifier('topping', 0, [option('珍珠')]),
+          ],
         ),
+      );
+
+      for (const goal of goals) {
+        expect(goal.steps.at(-1)!.text).toBe(
+          '想點 品項tea x1（全糖、熱），賣完就算了',
+        );
+      }
+    });
+
+    it('reports the rules the menu cannot support', () => {
+      const batch = generateGoals(
+        config({ rules: builtIn('complete', 'change_option', 'sold_out') }),
+        menuOf([product('only')]),
+      );
+
+      expect(reasons(batch)).toEqual({
+        change_option: 'no_changeable_option',
+        sold_out: 'nothing_sold_out',
+      });
+      expect(ruleCounts(batch).complete).toBe(20);
+
+      expect(
+        reasons(
+          generateGoals(
+            config({ rules: builtIn('complete', 'remove_item') }),
+            menuOf([]),
+          ),
+        ),
+      ).toEqual({
+        complete: 'menu_too_small',
+        remove_item: 'menu_too_small',
+      });
+    });
+
+    it('lists a product with a changeable option where a rule needs one', () => {
+      const menu = menuOf(
+        [
+          ...BIG_MENU.groups[0]!.products,
+          product('spicy', { modifierIds: ['mod-spice'] }),
+        ],
+        FIXTURE.modifiers,
+      );
+      const { goals } = generateGoals(
+        config({ rules: [instruction('one', 'swap', true)] }, [1, 2]),
+        menu,
+      );
+
+      for (const goal of goals) {
+        expect(orderedIds(goal)).toContain('spicy');
+        expect(goal.steps.at(-1)!.text).toContain('品項spicy的選項：辣度');
+      }
+    });
+
+    it('names a few available things to act on an instruction with', () => {
+      const soldOut = product('gone', { isSoldOut: true });
+      const menu = menuOf(
+        [...FIXTURE.groups.flatMap((g) => g.products), soldOut].concat(
+          BIG_MENU.groups[0]!.products.slice(0, 10),
+        ),
+        FIXTURE.modifiers,
+      );
+      const { goals } = generateGoals(
+        config({ cases: { sampled: 40 }, rules: [instruction('one')] }, [4, 6]),
+        menu,
+      );
+      const names = createSimulatorMenu(menu, 'zh-TW');
+
+      for (const goal of goals) {
+        const text = goal.steps.at(-1)!.text;
+        const listed = orderedIds(goal).map((id) => names.productName(id));
+        const others = /其他商品：([^；\n]+)/.exec(text)![1]!.split('、');
+        const withOptions = [...text.matchAll(/(?:^|；)([^；：\n]+)的選項：/g)];
+
+        expect(others).toHaveLength(5);
+
+        for (const name of others) {
+          expect(listed).not.toContain(name);
+          expect(['品項gone', '香雞排']).not.toContain(name);
+        }
+
+        expect(withOptions.length).toBeLessThanOrEqual(3);
+
+        for (const match of withOptions) {
+          expect(listed).toContain(match[1]!.replace('菜單上有的', ''));
+        }
+
+        expect(text).not.toContain('大辣');
+      }
+    });
+
+    it('leaves a product off the list for an instruction to name', () => {
+      const batch = generateGoals(
+        config({ rules: [instruction('one')] }, [3, 3]),
+        menuOf([product('a'), product('b')]),
+      );
+
+      expect(batch.coverage.cappedByMenu).toBe(20);
+
+      for (const goal of batch.goals) {
+        expect(orderedIds(goal)).toHaveLength(1);
+        expect(goal.steps.at(-1)!.text).toContain('其他商品：品項');
+      }
+    });
+
+    it('keeps the sold-out rule in the list when sold-out items are left out', () => {
+      const batch = generateGoals(config({ rules: ORDER_RULES }), FIXTURE, {
+        includeSoldOut: false,
+      });
+
+      expect(batch.coverage.rules).toContainEqual({
+        id: 'sold_out',
+        name: expect.any(String),
+        count: 0,
+        reason: 'sold_out_not_included',
+      });
+      expect(batch.goals.map((goal) => goal.endType)).not.toContain('sold_out');
+      expect(batch.goals).toHaveLength(20);
+    });
+
+    it('says when there were not enough goals', () => {
+      const batch = generateGoals(
+        config({ cases: { sampled: 1 }, rules: TWO }),
+        FIXTURE,
+      );
+
+      expect(Object.values(reasons(batch))).toEqual(['not_enough_goals']);
+    });
+
+    it('draws plain orders without a rule to test', () => {
+      const batch = generateGoals(config(), FIXTURE);
+
+      expect(batch.goals).toHaveLength(20);
+
+      for (const goal of batch.goals) {
+        expect(goal.endType).toBe('complete');
+        expect(goal.rules).toEqual([]);
+        expect(goal.steps.map((step) => step.kind)).toEqual(['order']);
+      }
+    });
+
+    it('draws plain orders when no selected rule is feasible', () => {
+      const batch = generateGoals(
+        config({ rules: builtIn('change_option') }),
+        menuOf([product('only')]),
+      );
+
+      expect(batch.goals).toHaveLength(20);
+      expect(batch.goals.every((goal) => goal.rules.length === 0)).toBe(true);
+    });
+
+    it('keeps rule names in the goals', () => {
+      const { goals } = generateGoals(
+        config({
+          rules: [
+            instruction('64b000000000000000000001'),
+            ...builtIn('polite'),
+          ],
+        }),
+        FIXTURE,
+      );
+
+      expect(goals[0]!.rules).toEqual([
+        'rule 64b000000000000000000001',
+        'Polite',
+      ]);
+    });
+  });
+
+  describe('styles', () => {
+    it('spreads the values of a style evenly', () => {
+      const batch = generateGoals(
+        config({ rules: builtIn('polite', 'brief', 'chatty') }),
+        FIXTURE,
+      );
+
+      expect(spread(Object.values(ruleCounts(batch)))).toBeLessThanOrEqual(1);
+    });
+
+    it('draws every style freely for an instruction', () => {
+      const batch = generateGoals(
+        config({
+          rules: [instruction('one'), ...builtIn('all_at_once', 'one_by_one')],
+        }),
+        FIXTURE,
+      );
+
+      expect(ruleCounts(batch)).toEqual({
+        one: 20,
+        all_at_once: 10,
+        one_by_one: 10,
+      });
+      expect(batch.coverage.stylePairs).toHaveLength(2);
+    });
+
+    it('prefers values a rule has not been seen with', () => {
+      const batch = generateGoals(
+        config({
+          cases: { sampled: 6 },
+          rules: [
+            instruction('one'),
+            instruction('two'),
+            ...builtIn('polite', 'brief', 'chatty'),
+          ],
+        }),
+        FIXTURE,
+      );
+
+      expect(batch.coverage.stylePairs).toHaveLength(6);
+      expect(batch.coverage.stylePairs).toContainEqual({
+        ruleId: 'one',
+        style: 'tone',
+        value: 'chatty',
+        count: 1,
+      });
+    });
+
+    it('pairs plain and sold-out rules with styles too', () => {
+      const { coverage } = generateGoals(
+        config({ rules: [...ORDER_RULES, ...builtIn('polite')] }),
+        FIXTURE,
+      );
+
+      expect(coverage.stylePairs.map((pair) => pair.ruleId).sort()).toEqual([
+        'complete',
+        'sold_out',
+      ]);
+    });
+
+    it('uses the plain default for a style with no rule', () => {
+      const batch = generateGoals(config({ rules: builtIn('brief') }), FIXTURE);
+
+      expect(batch.coverage.defaultStyles).toEqual([
+        'delivery',
+        'naming',
+        'options',
+      ]);
+      expect(batch.goals[0]!.knobs).toEqual({
+        delivery: 'all_at_once',
+        naming: 'exact',
+        tone: 'brief',
+        options: 'say_all',
+      });
+    });
+
+    it('says the menu is too small when it can make no goal at all', () => {
+      const batch = generateGoals(
+        config({ rules: builtIn('all_at_once', 'polite') }),
+        menuOf([]),
+      );
+
+      expect(reasons(batch)).toEqual({
+        all_at_once: 'menu_too_small',
+        polite: 'menu_too_small',
+      });
+      expect(batch.coverage.defaultStyles).toEqual([]);
+    });
+
+    it('does not list a style the goal does not use', () => {
+      const batch = generateGoals(
+        config({ rules: builtIn('say_all', 'wait_to_be_asked') }),
         BIG_MENU,
       );
 
-      expect(coverage.rules).toMatchObject({
-        remove: 0,
-        clear: 0,
-        option: 0,
+      expect(batch.goals[0]!.rules).toEqual([]);
+      expect(reasons(batch)).toEqual({
+        say_all: 'dropped',
+        wait_to_be_asked: 'dropped',
       });
     });
   });
@@ -278,7 +654,7 @@ describe('AI ordering goal generator', () => {
 
     it('reaches every option choice, said up front and held back', () => {
       const { coverage } = generateGoals(
-        config({ cases: { sampled: 40 }, groups: [OPTIONS_GROUP] }),
+        config({ cases: { sampled: 40 }, rules: OPTIONS_RULES }),
         FIXTURE,
       );
 
@@ -306,13 +682,13 @@ describe('AI ordering goal generator', () => {
       for (const goal of goals) {
         expect(goal.steps).toHaveLength(1);
         expect(goal.steps[0]!.text).toContain(' x12');
-        expect(carts(goal)[0]!.map((line) => line.quantity)).toEqual([12, 12]);
+        expect(list(goal).map((line) => line.quantity)).toEqual([12, 12]);
       }
     });
 
     it('leaves optional choices empty half the time, and rarely takes the most', () => {
       const { coverage } = generateGoals(
-        config({ cases: { sampled: 200 }, groups: [OPTIONS_GROUP] }),
+        config({ cases: { sampled: 200 }, rules: OPTIONS_RULES }),
         FIXTURE,
       );
 
@@ -332,7 +708,7 @@ describe('AI ordering goal generator', () => {
 
     it('puts held-back choices in answers and not in the step text', () => {
       const { goals } = generateGoals(
-        config({ groups: [OPTIONS_GROUP] }),
+        config({ rules: OPTIONS_RULES }),
         FIXTURE,
       );
       const optionNames = FIXTURE.modifiers.flatMap((modifier) =>
@@ -350,9 +726,9 @@ describe('AI ordering goal generator', () => {
         }
 
         for (const answer of goal.answers ?? []) {
-          const line = carts(goal)
-            .at(-1)!
-            .find((l) => l.productId === answer.productId)!;
+          const line = list(goal).find(
+            (l) => l.productId === answer.productId,
+          )!;
           expect(line.optionIds).toEqual(
             expect.arrayContaining(answer.optionIds),
           );
@@ -372,45 +748,6 @@ describe('AI ordering goal generator', () => {
           ),
         ),
       ).toBe(true);
-    });
-
-    it('never orders sold-out items except by sold-out rules', () => {
-      const { goals } = generateGoals(
-        config({ cases: { sampled: 60 }, groups: [END_GROUP] }, [1, 3]),
-        FIXTURE,
-      );
-      const soldOutGoals = goals.filter((goal) => goal.endType === 'sold_out');
-      const mentions = (goal: SimulatorGoal) =>
-        goal.steps.some((step) => /香雞排|大辣/.test(step.text));
-
-      expect(soldOutGoals.length).toBeGreaterThan(0);
-      expect(soldOutGoals.every(mentions)).toBe(true);
-      expect(goals.filter(mentions)).toEqual(soldOutGoals);
-
-      for (const goal of goals) {
-        const json = JSON.stringify([carts(goal), goal.answers ?? []]);
-        expect(json).not.toContain('prod-fried-chicken');
-        expect(json).not.toContain('opt-spice-hot');
-      }
-    });
-
-    it('ends abandon goals empty and leaves question goals unchanged', () => {
-      const { goals } = generateGoals(config({ groups: [END_GROUP] }), FIXTURE);
-
-      for (const goal of goals) {
-        if (goal.endType === 'abandon') {
-          expect(goal.steps.at(-1)).toMatchObject({
-            kind: 'end',
-            expectedCart: [],
-          });
-        }
-
-        if (goal.endType === 'question') {
-          expect(goal.steps).toMatchObject([
-            { kind: 'question', expectedCart: [] },
-          ]);
-        }
-      }
     });
   });
 
@@ -436,15 +773,10 @@ describe('AI ordering goal generator', () => {
     it('grows with the order, within 30 and 100', () => {
       const limit = (lines: number) =>
         generateGoals(
-          config(
-            {
-              cases: { sampled: 1 },
-              groups: [
-                group('d', [{ id: 'one', set: { delivery: 'one_by_one' } }]),
-              ],
-            },
-            [lines, lines],
-          ),
+          config({ cases: { sampled: 1 }, rules: builtIn('one_by_one') }, [
+            lines,
+            lines,
+          ]),
           BIG_MENU,
         ).goals[0]!.maxTurns;
 
@@ -461,10 +793,7 @@ describe('AI ordering goal generator', () => {
       expect(orderedIds(small.goals[0]!)).toEqual(['only']);
       expect(small.coverage.cappedByMenu).toBe(20);
 
-      const empty = generateGoals(
-        { ...large, groups: [END_GROUP] },
-        menuOf([]),
-      );
+      const empty = generateGoals({ ...large, rules: ORDER_RULES }, menuOf([]));
       expect(empty.goals).toEqual([]);
       expect(empty.coverage.skipped).toBe(20);
     });
@@ -494,158 +823,88 @@ describe('AI ordering goal generator', () => {
       menu.groups.push({ category: null, products: [product('a')] });
       const { goals, coverage } = generateGoals(config(), menu);
 
-      expect(carts(goals[0]!).at(-1)).toEqual([
+      expect(list(goals[0]!)).toEqual([
         { productId: 'a', quantity: expect.any(Number) },
       ]);
       expect(coverage.unorderable.map((p) => p.id)).toEqual(['b']);
     });
   });
 
-  describe('landmine primitives', () => {
-    function run(op: NonNullable<Rule['ops']>[number], menu = FIXTURE) {
-      const batch = generateGoals(
-        config(
-          {
-            groups: [
-              group('landmines', [{ id: 'mine', ops: [op] }], {
-                tag: 'landmine',
-              }),
-              group('d', [
-                { id: 'all', set: { delivery: 'all_at_once' } },
-                { id: 'one', set: { delivery: 'one_by_one' } },
-              ]),
-              OPTIONS_GROUP,
-            ],
-          },
-          [3, 3],
-        ),
+  describe('goals stored from scripted rules', () => {
+    const scripted: SimulatorGoal = {
+      id: 'old-001',
+      source: 'sampled',
+      seed: 1,
+      locale: 'zh-TW',
+      rules: ['Set a new quantity'],
+      knobs: {
+        delivery: 'one_by_one',
+        naming: 'exact',
+        tone: 'polite',
+        options: 'say_all',
+      },
+      endType: 'abandon',
+      steps: [
+        {
+          text: '點白飯 x1',
+          kind: 'order',
+          expectedCart: [{ productId: 'prod-rice', quantity: 1 }],
+        },
+        {
+          text: '白飯的數量改成3',
+          kind: 'landmine',
+          expectedCart: [{ productId: 'prod-rice', quantity: 3 }],
+        },
+        { text: '問一下白飯多少錢', kind: 'question' },
+        { text: '決定不買了', kind: 'end', expectedCart: [] },
+      ],
+    };
+
+    it('still reads, renders its steps in order, and grades', () => {
+      const goal = aiOrderingEvalGoalSchema.parse(scripted);
+      const brief = renderSimulatorBrief(
+        scripted,
+        createSimulatorMenu(FIXTURE, 'zh-TW'),
+      );
+
+      expect(goal.steps).toHaveLength(4);
+      expect(brief).toContain('照編號順序做');
+      expect(brief).toContain(
+        '1. 點白飯 x1\n2. 白飯的數量改成3\n3. 問一下白飯多少錢\n4. 決定不買了',
+      );
+      expect(
+        gradeFinalCart({
+          status: 'finished',
+          stopReason: 'done',
+          goal: scripted,
+          menu: FIXTURE,
+          finalOwnCart: [],
+        }),
+      ).toBe('pass');
+    });
+  });
+
+  describe('the brief', () => {
+    const menu = createSimulatorMenu(FIXTURE, 'zh-TW');
+    const brief = (rules: Rule[]) =>
+      renderSimulatorBrief(
+        generateGoals(config({ rules }), FIXTURE).goals[0]!,
         menu,
       );
-      expectParsable(batch);
 
-      return batch.goals.map((goal) => {
-        expect(goal.rules).toContain('mine');
-        expect(goal.knobs.delivery).toBe('one_by_one');
-        const index = goal.steps.findIndex((step) => step.kind !== 'order');
-        expect(index).toBeGreaterThan(0);
+    it('lets a step override how the order is delivered', () => {
+      const exception = '步驟要你另外做的事除外';
 
-        return {
-          goal,
-          step: goal.steps[index]!,
-          before: goal.steps[index - 1]!.expectedCart!,
-          after: goal.steps[index]!.expectedCart!,
-          later: goal.steps.slice(index + 1),
-        };
-      });
-    }
-
-    it('clearAndRestart empties the cart and orders what is left', () => {
-      for (const { after, later } of run({ op: 'clearAndRestart' })) {
-        expect(after).toEqual([]);
-        expect(later.length).toBeGreaterThan(0);
-        expect(later.at(-1)!.expectedCart).toHaveLength(later.length);
-      }
+      expect(brief([instruction('one')])).toContain(exception);
+      expect(brief(builtIn('complete'))).not.toContain(exception);
     });
 
-    it('replaceItem swaps one line for a product not in the goal', () => {
-      for (const { before, after, goal } of run({
-        op: 'replaceItem',
-        target: 'random',
-      })) {
-        const kept = before.map((l) => l.productId);
-        const added = after.filter((l) => !kept.includes(l.productId));
+    it('titles held-back options as the ones wanted in the end', () => {
+      const text = brief(builtIn('wait_to_be_asked'));
 
-        expect(after).toHaveLength(before.length);
-        expect(added).toHaveLength(1);
-        expect(carts(goal).at(-1)).toHaveLength(3);
-      }
-    });
-
-    it('removeItem drops one line', () => {
-      for (const { before, after } of run({ op: 'removeItem' })) {
-        expect(after).toEqual(before.slice(0, -1));
-      }
-    });
-
-    it.each([
-      [{ op: 'changeQuantity', value: 1 } as const, 1],
-      [{ op: 'changeQuantity', value: -1 } as const, -1],
-    ])('%o changes one quantity', (op, delta) => {
-      for (const { before, after } of run(op)) {
-        expect(after.at(-1)!.quantity).toBe(before.at(-1)!.quantity + delta);
-        expect(after.slice(0, -1)).toEqual(before.slice(0, -1));
-      }
-    });
-
-    it('setQuantity sets the quantity', () => {
-      for (const { after, step } of run({ op: 'setQuantity', value: 5 })) {
-        expect(after.at(-1)!.quantity).toBe(5);
-        expect(step.text).toContain('改成5');
-      }
-    });
-
-    it.each(['last', 'random'] as const)(
-      'setQuantity with from orders one item at it, then changes that item (%s)',
-      (target) => {
-        for (const { before, after, step } of run({
-          op: 'setQuantity',
-          target,
-          from: 4,
-          value: 12,
-        })) {
-          const index = before.findIndex((line) => line.quantity === 4);
-
-          expect(before.filter((line) => line.quantity === 4)).toHaveLength(1);
-          expect(after[index]).toEqual({ ...before[index], quantity: 12 });
-          expect(after.toSpliced(index, 1)).toEqual(before.toSpliced(index, 1));
-          expect(step.text).toContain('12');
-        }
-      },
-    );
-
-    it('rejects a setQuantity that changes nothing', () => {
-      const op = { op: 'setQuantity', from: 3, value: 3 } as const;
-
-      expect(
-        generatorConfigSchema.safeParse(
-          config({ groups: [group('g', [{ id: 'same', ops: [op] }])] }),
-        ).success,
-      ).toBe(false);
-    });
-
-    it('changeOption changes one option, which was said up front', () => {
-      for (const { goal, before, after } of run({
-        op: 'changeOption',
-        target: 'random',
-      })) {
-        const changed = after.filter(
-          (line, index) =>
-            JSON.stringify(line) !== JSON.stringify(before[index]),
-        );
-        expect(changed).toHaveLength(1);
-
-        const old = before.find((l) => l.productId === changed[0]!.productId)!;
-        const removed = old.optionIds!.filter(
-          (id) => !changed[0]!.optionIds!.includes(id),
-        );
-        expect(removed).toHaveLength(1);
-
-        // Another product may hold back the same option.
-        const answers = (goal.answers ?? []).filter(
-          (answer) => answer.productId === old.productId,
-        );
-
-        for (const answer of answers) {
-          expect(answer.optionIds).not.toContain(removed[0]);
-        }
-      }
-    });
-
-    it('insertQuestion leaves the cart as it was', () => {
-      for (const { step, before, after } of run({ op: 'insertQuestion' })) {
-        expect(step.kind).toBe('question');
-        expect(after).toEqual(before);
-      }
+      expect(text).toContain('你最後要的選項');
+      expect(text).toContain('只有步驟裡替那樣商品指定的選項才一起講');
+      expect(text).toContain('順序和時機自己決定');
     });
   });
 

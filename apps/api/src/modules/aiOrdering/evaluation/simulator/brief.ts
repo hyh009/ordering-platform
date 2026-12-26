@@ -42,6 +42,8 @@ type BriefText = {
   answersTitle: string;
   answerLine: (product: string, modifier: string, options: string) => string;
   delivery: Record<SimulatorKnobs['delivery'], string>;
+  /** Added when a step has the guest do something besides ordering. */
+  deliveryException: string;
   naming: Record<SimulatorKnobs['naming'], string>;
   tone: Record<SimulatorKnobs['tone'], readonly string[]>;
   options: Record<SimulatorKnobs['options'], string>;
@@ -54,14 +56,17 @@ type BriefText = {
 
 const ZH_TW: BriefText = {
   role: '你是一位在餐廳用手機點餐的顧客，正在跟店家的 AI 點餐助理用文字對話。你只是顧客，不要扮演助理，也不要解釋你在做測試。',
-  stepsTitle: '你這次要做的事（照順序）：',
-  answersTitle: '步驟裡沒寫、但你要的選項（助理問到時照這樣回答）：',
+  stepsTitle:
+    '你這次要做的事（順序和時機自己決定；如果是一步一步的操作指示，就照編號順序做）：',
+  answersTitle:
+    '你最後要的選項（助理問到時照這樣回答；步驟要你先選別的時除外）：',
   answerLine: (product, modifier, options) =>
     `- ${product} 的${modifier}：${options}`,
   delivery: {
     all_at_once: '第一句話就把要點的東西一次講完。',
     one_by_one: '一次只講一樣東西，助理處理好再講下一樣。',
   },
+  deliveryException: '上面這點，步驟要你另外做的事除外：那些照步驟做。',
   naming: {
     exact: '品項用菜單上的完整名稱。',
     casual: '品項用一般人口語的簡稱，不一定是菜單上的完整名稱。',
@@ -78,15 +83,16 @@ const ZH_TW: BriefText = {
   options: {
     say_all: '點東西時把甜度、冰塊、辣度、加料等選項一起講清楚。',
     wait_to_be_asked:
-      '點東西時先不要講選項，等助理問了再回答；沒有列給你的加料就回答不用。要離開前，還在購物車裡的東西，如果有助理一直沒問到的選項，自己提出來。',
+      '點東西時，只有步驟裡替那樣商品指定的選項才一起講；其他的先不要講，等助理問了再回答；沒有列給你的加料就回答不用。要離開前，還在購物車裡的東西，如果有助理一直沒問到的選項，自己提出來。',
   },
   endType: {
-    complete: '購物車變成你要的內容後，就離開對話。',
+    complete:
+      '該做的事都做完、購物車和你要的內容完全一樣（不多也不少）後，就離開對話。',
     abandon:
       '最後你決定不買了，請助理把你加的東西全部取消。購物車清空後就離開對話。',
     question: '你只是想問問題。得到答案後就離開對話。',
     sold_out:
-      '你想點的東西可能賣完了。如果助理說賣完，就照步驟決定換別的，或直接離開。',
+      '你想點的東西可能賣完了。如果助理說賣完，除非步驟另外寫了做法，那一樣就不要了。購物車和你要的其他內容完全一樣後，就離開對話。',
   },
   screenTitle: '畫面上的東西：',
   screen: [
@@ -109,9 +115,10 @@ const ZH_TW: BriefText = {
 
 const EN: BriefText = {
   role: "You are a restaurant customer ordering on your phone, texting with the store's AI ordering assistant. You are only the customer: do not play the assistant and do not mention testing.",
-  stepsTitle: 'What you do this time (in order):',
+  stepsTitle:
+    'What you do this time (you decide the order and timing; step-by-step actions are done in numbered order):',
   answersTitle:
-    'Choices you want that your steps leave out (answer with these when asked):',
+    'The options you want in the end (answer with these when asked, unless a step has you choose something else first):',
   answerLine: (product, modifier, options) =>
     `- ${modifier} for ${product}: ${options}`,
   delivery: {
@@ -119,6 +126,8 @@ const EN: BriefText = {
     one_by_one:
       'Ask for one thing per message, and wait for it to be handled before the next.',
   },
+  deliveryException:
+    'That does not apply to anything else a step has you do: do that as the step says.',
   naming: {
     exact: 'Use the full menu names.',
     casual: 'Use the short names people say, not always the full menu name.',
@@ -144,15 +153,16 @@ const EN: BriefText = {
     say_all:
       'When you order, state sweetness, ice, spice and toppings up front.',
     wait_to_be_asked:
-      'When you order, leave options out and wait to be asked; decline any extra not listed for you. Before you leave, bring up yourself any choice the assistant never asked about for items still in your cart.',
+      'When you order, say only the options a step picks for that item; leave the others out and wait to be asked; decline any extra not listed for you. Before you leave, bring up yourself any choice the assistant never asked about for items still in your cart.',
   },
   endType: {
-    complete: 'Once your cart holds what you want, leave the conversation.',
+    complete:
+      'Once everything is done and your cart holds exactly what you want, no more and no less, leave the conversation.',
     abandon:
       'In the end you decide not to buy: ask the assistant to remove everything you added. Once your cart is empty, leave the conversation.',
     question: 'You only want answers. Once answered, leave the conversation.',
     sold_out:
-      'What you want may be sold out. If the assistant says so, follow your steps to pick something else, or just leave.',
+      'What you want may be sold out. If the assistant says so, drop that item unless a step says otherwise. Once your cart holds exactly the rest of what you want, leave the conversation.',
   },
   screenTitle: 'What is on screen:',
   screen: [
@@ -202,6 +212,9 @@ export function renderSimulatorBrief(
   lines.push(
     '',
     text.delivery[goal.knobs.delivery],
+    ...(goal.steps.some((step) => step.kind === 'landmine')
+      ? [text.deliveryException]
+      : []),
     text.naming[goal.knobs.naming],
     pick(random, text.tone[goal.knobs.tone]),
     text.options[goal.knobs.options],

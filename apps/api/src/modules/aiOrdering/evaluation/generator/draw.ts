@@ -17,23 +17,6 @@ export function shuffle<T>(random: Random, values: readonly T[]): T[] {
     .map((entry) => entry.value);
 }
 
-export function weightedOne<T extends { weight: number }>(
-  random: Random,
-  values: readonly T[],
-): T {
-  let remaining = random() * values.reduce((sum, v) => sum + v.weight, 0);
-
-  for (const value of values) {
-    remaining -= value.weight;
-
-    if (remaining < 0) {
-      return value;
-    }
-  }
-
-  return values[values.length - 1] as T;
-}
-
 /** Least used first, ties broken by the seed. */
 export function leastUsed<T>(
   random: Random,
@@ -44,9 +27,9 @@ export function leastUsed<T>(
 }
 
 /**
- * Balanced picking that follows weights as long-run shares. Every round each
- * candidate earns its share of the picks and a picked one pays one, so whoever
- * is furthest behind goes next. A candidate that is not eligible earns nothing.
+ * Balanced picking that follows weights as long-run shares. Every pick each
+ * candidate earns its share and the picked one pays one, so whoever is furthest
+ * behind goes next.
  */
 export function createBalancer() {
   const credits = new Map<string, number>();
@@ -54,33 +37,23 @@ export function createBalancer() {
   return <T extends { id: string; weight: number }>(
     random: Random,
     candidates: readonly T[],
-    count: number,
-    accepts: (candidate: T, picked: T[]) => boolean = () => true,
-  ): T[] => {
+  ): T => {
     const total = candidates.reduce((sum, c) => sum + c.weight, 0);
 
     for (const candidate of candidates) {
       credits.set(
         candidate.id,
-        (credits.get(candidate.id) ?? 0) + (count * candidate.weight) / total,
+        (credits.get(candidate.id) ?? 0) + candidate.weight / total,
       );
     }
 
     // Rounded, so that float drift does not decide what the seed should.
     const credit = (c: T) => Math.round((credits.get(c.id) ?? 0) * 1e6);
-    const picked: T[] = [];
-
-    for (const candidate of shuffle(random, candidates).sort(
+    const picked = shuffle(random, candidates).sort(
       (a, b) => credit(b) - credit(a),
-    )) {
-      if (picked.length < count && accepts(candidate, picked)) {
-        picked.push(candidate);
-      }
-    }
+    )[0]!;
 
-    for (const candidate of picked) {
-      credits.set(candidate.id, (credits.get(candidate.id) ?? 0) - 1);
-    }
+    credits.set(picked.id, credits.get(picked.id)! - 1);
 
     return picked;
   };

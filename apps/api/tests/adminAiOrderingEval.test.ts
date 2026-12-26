@@ -996,10 +996,11 @@ describe('admin AI ordering eval API', () => {
       expect(response.body.code).toBe('VALIDATION_ERROR');
     });
 
-    it('draws sold-out goals by default, at the weight of the template', async () => {
-      const goals = await generatedGoals({ count: 100 });
+    it('draws sold-out goals by default, as evenly as any other rule', async () => {
+      // Nine rules are tested: two orders and seven instructions.
+      const goals = await generatedGoals({ count: 99 });
 
-      expect(soldOutGoals(goals)).toHaveLength(5);
+      expect(soldOutGoals(goals)).toHaveLength(11);
     });
 
     it('never draws a sold-out goal when they are left out', async () => {

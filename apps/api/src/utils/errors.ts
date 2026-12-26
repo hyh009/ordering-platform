@@ -64,8 +64,12 @@ export class RouteNotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message = 'Conflict', code: ErrorCode = ERROR_CODES.CONFLICT) {
-    super(409, message, code);
+  constructor(
+    message = 'Conflict',
+    code: ErrorCode = ERROR_CODES.CONFLICT,
+    details?: unknown,
+  ) {
+    super(409, message, code, details);
   }
 }
 

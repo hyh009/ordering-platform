@@ -52,8 +52,8 @@ function canBeSatisfied(modifier: CatalogModifier): boolean {
 }
 
 /**
- * A single-choice required modifier with something to change to. Adding and
- * removing toppings is not something a landmine does.
+ * A single-choice required modifier with something to change to: what an
+ * instruction to choose differently first needs.
  */
 export function isChangeable(modifier: CatalogModifier): boolean {
   return (

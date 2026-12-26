@@ -1,11 +1,17 @@
 /**
- * The suite config: what a batch of goals is drawn from. Validated here until
- * the admin API accepts one and the schema moves to the shared contracts.
+ * The suite config: what a batch of goals is drawn from. The rules are the
+ * shared contract's; the rest is the CLI's and the shipped templates'.
  */
 
 import { createHash } from 'node:crypto';
 
-import { aiOrderingEvalEndTypes, supportedLocales } from '@repo/shared';
+import {
+  aiOrderingEvalEndTypes,
+  aiOrderingEvalNameSchema,
+  aiOrderingEvalRuleActionSchema,
+  supportedLocales,
+} from '@repo/shared';
+import { BUILT_IN_RULES } from '@src/modules/aiOrdering/evaluation/generator/builtIns';
 import { z } from 'zod';
 
 /** An order of this many lines still fits the goal's step and cart limits. */
@@ -19,67 +25,10 @@ const idSchema = z
   .regex(/^[\w-]+$/, 'Use letters, digits, "_" or "-".');
 const weightSchema = z.number().positive();
 
-const targetSchema = z.enum(['last', 'random']).default('last');
-
-/** The platform's landmine primitives. Rules only refer to them. */
-const opSchema = z.discriminatedUnion('op', [
-  z.strictObject({ op: z.literal('clearAndRestart') }),
-  z.strictObject({ op: z.literal('replaceItem'), target: targetSchema }),
-  z.strictObject({ op: z.literal('removeItem'), target: targetSchema }),
-  z.strictObject({
-    op: z.literal('changeQuantity'),
-    target: targetSchema,
-    value: z
-      .number()
-      .int()
-      .min(-98)
-      .max(98)
-      .refine((value) => value !== 0, 'value must not be 0.')
-      .default(1),
-  }),
-  z
-    .strictObject({
-      op: z.literal('setQuantity'),
-      target: targetSchema,
-      /** What the item is first ordered at. Left out, the drawn quantity stays. */
-      from: z.number().int().min(1).max(99).optional(),
-      value: z.number().int().min(1).max(99).default(3),
-    })
-    .refine((op) => op.from !== op.value, 'from and value must differ.'),
-  z.strictObject({ op: z.literal('changeOption'), target: targetSchema }),
-  z.strictObject({ op: z.literal('insertQuestion') }),
-]);
-
-/** The knobs and end type a rule may set. A new kind of knob needs code. */
-const ruleSettingsSchema = z.strictObject({
-  delivery: z.enum(['all_at_once', 'one_by_one']).optional(),
-  naming: z.enum(['exact', 'casual']).optional(),
-  tone: z.enum(['polite', 'brief', 'chatty']).optional(),
-  options: z.enum(['say_all', 'wait_to_be_asked']).optional(),
-  endType: z.enum(aiOrderingEvalEndTypes).optional(),
-});
-
 const ruleSchema = z.strictObject({
   id: idSchema,
-  weight: weightSchema.default(1),
-  set: ruleSettingsSchema.optional(),
-  ops: z.array(opSchema).max(3).optional(),
-});
-
-const groupSchema = z.strictObject({
-  id: idSchema,
-  mode: z.enum(['random', 'balanced']),
-  /** Balanced mode always follows the weights; this only says so. */
-  balanceBy: z.literal('weight').optional(),
-  pick: z.number().int().min(1).max(10).default(1),
-  chance: z.number().min(0).max(1).default(1),
-  tag: idSchema.optional(),
-  rules: z.array(ruleSchema).min(1),
-});
-
-const constraintSchema = z.strictObject({
-  when: z.string().min(1),
-  excludes: z.array(z.string().min(1)).min(1),
+  name: aiOrderingEvalNameSchema,
+  action: aiOrderingEvalRuleActionSchema,
 });
 
 const expectedLineSchema = z.strictObject({
@@ -156,8 +105,8 @@ export const generatorConfigSchema = z
           { value: 2, weight: 1 },
         ]),
     }),
-    groups: z.array(groupSchema).default([]),
-    constraints: z.array(constraintSchema).default([]),
+    /** The rules drawn from, each once. Left out, the built-in ones. */
+    rules: z.array(ruleSchema).default(() => [...BUILT_IN_RULES]),
     pinned: z.array(pinnedSchema).default([]),
     simulator: z
       .strictObject({ provider: z.string().min(1), model: z.string().min(1) })
@@ -166,11 +115,7 @@ export const generatorConfigSchema = z
   .superRefine((config, ctx) => {
     const lists: [string, string[]][] = [
       ['size', config.items.sizes.map((size) => size.id)],
-      ['group', config.groups.map((group) => group.id)],
-      [
-        'rule',
-        config.groups.flatMap((group) => group.rules.map((rule) => rule.id)),
-      ],
+      ['rule', config.rules.map((rule) => rule.id)],
       ['pinned case', config.pinned.map((pinned) => pinned.id)],
     ];
 
@@ -184,55 +129,10 @@ export const generatorConfigSchema = z
         });
       }
     }
-
-    // A goal's rule list is capped by the contract.
-    if (config.groups.reduce((sum, group) => sum + group.pick, 0) > 50) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Groups pick more than 50 rules.',
-      });
-    }
-
-    const targets = config.constraints.flatMap((constraint) => [
-      constraint.when,
-      ...constraint.excludes,
-    ]);
-
-    for (const target of targets) {
-      if (
-        !config.groups.some((group) =>
-          group.rules.some((rule) => matchesRule(target, group.id, rule.id)),
-        )
-      ) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `Constraint target matches no rule: ${target}`,
-        });
-      }
-    }
   });
-
-/** `*` matches any run of characters, against `rule` or `group:rule`. */
-export function matchesRule(
-  target: string,
-  groupId: string,
-  ruleId: string,
-): boolean {
-  const pattern = new RegExp(
-    `^${target
-      .split('*')
-      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-      .join('.*')}$`,
-  );
-
-  return pattern.test(ruleId) || pattern.test(`${groupId}:${ruleId}`);
-}
 
 export type GeneratorConfigInput = z.input<typeof generatorConfigSchema>;
 export type GeneratorConfig = z.output<typeof generatorConfigSchema>;
-export type GeneratorGroup = GeneratorConfig['groups'][number];
-export type GeneratorRule = GeneratorGroup['rules'][number];
-export type GeneratorOp = NonNullable<GeneratorRule['ops']>[number];
 export type GeneratorPinned = GeneratorConfig['pinned'][number];
 
 function stableStringify(value: unknown): string {

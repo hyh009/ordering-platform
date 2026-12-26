@@ -74,6 +74,16 @@ export const ERROR_CODES = {
   // The named provider/model for the assistant or the simulated guest has no
   // configured route on this server.
   AI_ORDERING_EVAL_MODEL_UNAVAILABLE: 'AI_ORDERING_EVAL_MODEL_UNAVAILABLE',
+  AI_ORDERING_EVAL_RULE_NOT_FOUND: 'AI_ORDERING_EVAL_RULE_NOT_FOUND',
+  AI_ORDERING_EVAL_GROUP_NOT_FOUND: 'AI_ORDERING_EVAL_GROUP_NOT_FOUND',
+  // Changing or deleting a rule or group that ships with the server.
+  AI_ORDERING_EVAL_BUILT_IN_READ_ONLY: 'AI_ORDERING_EVAL_BUILT_IN_READ_ONLY',
+  // Deleting a rule a group still uses; `details.groups` names them.
+  AI_ORDERING_EVAL_RULE_IN_USE: 'AI_ORDERING_EVAL_RULE_IN_USE',
+  // Saving a group with a rule id that names no rule.
+  AI_ORDERING_EVAL_GROUP_RULE_UNKNOWN: 'AI_ORDERING_EVAL_GROUP_RULE_UNKNOWN',
+  // Drawing goals for one store with another store's group.
+  AI_ORDERING_EVAL_GROUP_OTHER_STORE: 'AI_ORDERING_EVAL_GROUP_OTHER_STORE',
   NETWORK_ERROR: 'NETWORK_ERROR',
   INVALID_API_RESPONSE: 'INVALID_API_RESPONSE',
 } as const;
