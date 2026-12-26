@@ -29,6 +29,7 @@ import type { AiOrderingEvalRuleRepository } from '@src/repositories/aiOrderingE
 export type AiOrderingEvalRuleServiceDeps = {
   rules: AiOrderingEvalRuleRepository;
   findStore: (storeId: string) => Promise<StoreEntity | null>;
+  findStores: (storeIds: string[]) => Promise<StoreEntity[]>;
 };
 
 const builtInRules = new Map(BUILT_IN_RULES.map((rule) => [rule.id, rule]));
@@ -121,9 +122,21 @@ export class AiOrderingEvalRuleService {
   public async listGroups(storeId?: string): Promise<AiOrderingEvalGroupDto[]> {
     const custom = await this.deps.rules.listGroups({ storeId });
 
+    const storeIds = [
+      ...new Set(custom.flatMap((group) => group.storeId ?? [])),
+    ];
+    const stores = storeIds.length ? await this.deps.findStores(storeIds) : [];
+    const storeById = new Map(stores.map((store) => [store.id, store]));
+
     return [
       ...BUILT_IN_GROUPS.map((group) => toAiOrderingEvalGroupDto(group, true)),
-      ...custom.map((group) => toAiOrderingEvalGroupDto(group, false)),
+      ...custom.map((group) =>
+        toAiOrderingEvalGroupDto(
+          group,
+          false,
+          group.storeId ? storeById.get(group.storeId) : undefined,
+        ),
+      ),
     ];
   }
 
@@ -250,6 +263,7 @@ export function createAiOrderingEvalRuleService(
   return new AiOrderingEvalRuleService({
     rules: aiOrderingEvalRuleRepository,
     findStore: (storeId) => storeRepository.findById(storeId),
+    findStores: (storeIds) => storeRepository.findByIds(storeIds),
     ...overrides,
   });
 }

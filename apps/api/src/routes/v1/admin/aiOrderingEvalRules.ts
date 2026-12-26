@@ -26,8 +26,8 @@ router.use(requireAuth, requireSuperAdmin());
  *   schemas:
  *     AiOrderingEvalRuleAction:
  *       description: >
- *         One action. A custom rule is always an instruction; plain orders,
- *         sold-out items and guest styles come built in.
+ *         One action. A custom rule is an instruction or an order size; plain
+ *         orders, sold-out items and guest styles come built in.
  *       oneOf:
  *         - type: object
  *           required: [kind]
@@ -36,6 +36,7 @@ router.use(requireAuth, requireSuperAdmin());
  *               type: string
  *               enum: [plain, sold_out]
  *         - $ref: '#/components/schemas/AiOrderingEvalInstructionAction'
+ *         - $ref: '#/components/schemas/AiOrderingEvalOrderSizeAction'
  *         - type: object
  *           required: [kind, style, value]
  *           properties:
@@ -66,6 +67,24 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: boolean
  *           description: >
  *             The list to buy must hold a product with an option to change.
+ *     AiOrderingEvalOrderSizeAction:
+ *       type: object
+ *       required: [kind, min, max]
+ *       description: >
+ *         How many different products the guest orders. `min` must not be above
+ *         `max`.
+ *       properties:
+ *         kind:
+ *           type: string
+ *           enum: [order_size]
+ *         min:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 25
+ *         max:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 25
  *     AiOrderingEvalRule:
  *       type: object
  *       required: [id, name, action, builtIn]
@@ -87,7 +106,9 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: string
  *           maxLength: 120
  *         action:
- *           $ref: '#/components/schemas/AiOrderingEvalInstructionAction'
+ *           oneOf:
+ *             - $ref: '#/components/schemas/AiOrderingEvalInstructionAction'
+ *             - $ref: '#/components/schemas/AiOrderingEvalOrderSizeAction'
  *     AiOrderingEvalRuleSuccessResponse:
  *       type: object
  *       properties:

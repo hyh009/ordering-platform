@@ -16,7 +16,7 @@ const rule = (
 ): AiOrderingEvalRule => ({ id, name, action });
 
 /**
- * In the goals' language: the shipped templates draw zh-TW goals.
+ * In the goals' language: the admin API draws zh-TW goals.
  *
  * A change starts from a wrong or extra item, never from too little, so it
  * works for a list of one item x1. It waits for the cart, or the guest corrects
@@ -41,6 +41,19 @@ const GROUPED: { id: string; name: string; rules: AiOrderingEvalRule[] }[] = [
     rules: [
       rule('complete', 'Plain order', { kind: 'plain' }),
       rule('sold_out', 'Order a sold-out item', { kind: 'sold_out' }),
+    ],
+  },
+  {
+    id: 'order_size',
+    name: 'Order size',
+    rules: [
+      rule('items_1_2', '1–2 items', { kind: 'order_size', min: 1, max: 2 }),
+      rule('items_3_5', '3–5 items', { kind: 'order_size', min: 3, max: 5 }),
+      rule('items_6_10', '6–10 items', {
+        kind: 'order_size',
+        min: 6,
+        max: 10,
+      }),
     ],
   },
   {

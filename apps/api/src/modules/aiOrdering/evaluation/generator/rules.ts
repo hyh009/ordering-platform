@@ -1,6 +1,7 @@
 /**
- * What each goal tests and how its guest says it: tested rules are dealt evenly
- * among those the menu allows, and each style's values are spread evenly.
+ * What each goal tests, how many products it orders and how its guest says it:
+ * tested rules are dealt evenly among those the menu allows, and order size
+ * ranges and each style's values are spread evenly.
  */
 
 import { aiOrderingEvalStyles } from '@repo/shared';
@@ -31,13 +32,46 @@ export const DEFAULT_KNOBS: SimulatorKnobs = {
   options: 'say_all',
 };
 
-/** A rule a goal tests: something to do, not a way of talking. */
+/** A rule a goal tests: something to do, not a way or size of ordering. */
 export type TestedRule = AiOrderingEvalRule & {
-  action: Exclude<AiOrderingEvalRuleAction, { kind: 'style' }>;
+  action: Exclude<AiOrderingEvalRuleAction, { kind: 'style' | 'order_size' }>;
 };
 
 function isTested(rule: AiOrderingEvalRule): rule is TestedRule {
-  return rule.action.kind !== 'style';
+  return rule.action.kind !== 'style' && rule.action.kind !== 'order_size';
+}
+
+export type SizeRule = AiOrderingEvalRule & {
+  action: Extract<AiOrderingEvalRuleAction, { kind: 'order_size' }>;
+};
+
+function isSize(rule: AiOrderingEvalRule): rule is SizeRule {
+  return rule.action.kind === 'order_size';
+}
+
+/** Spreads the goals evenly over the selected order size rules. */
+export function createSizeDrawer(rules: AiOrderingEvalRule[]) {
+  const sizes = rules.filter(isSize);
+  const used = new Map<string, number>();
+  const seen = new Set<string>();
+
+  return {
+    draw(random: Random, tested: TestedRule | undefined): SizeRule | undefined {
+      const uses = (rule: SizeRule) => used.get(rule.id) ?? 0;
+      const seenWith = (rule: SizeRule) =>
+        Number(seen.has(`${tested?.id}|${rule.id}`));
+      const rule = shuffle(random, sizes).sort(
+        (a, b) => uses(a) - uses(b) || seenWith(a) - seenWith(b),
+      )[0];
+
+      if (rule) {
+        used.set(rule.id, uses(rule) + 1);
+        seen.add(`${tested?.id}|${rule.id}`);
+      }
+
+      return rule;
+    },
+  };
 }
 
 /** Why no goal on this menu can test the rule; `undefined` if one can. */

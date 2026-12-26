@@ -10,7 +10,6 @@ export type {
   GeneratorConfig,
   GeneratorConfigInput,
 } from '@src/modules/aiOrdering/evaluation/generator/config';
-export { templateConfig } from '@src/modules/aiOrdering/evaluation/generator/templates';
 export { generateGoals } from '@src/modules/aiOrdering/evaluation/generator/generate';
 export type {
   GeneratedBatch,

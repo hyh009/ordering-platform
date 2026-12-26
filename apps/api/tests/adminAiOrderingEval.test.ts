@@ -913,7 +913,7 @@ describe('admin AI ordering eval API', () => {
       request(app)
         .post(GOALS)
         .set('Authorization', admin())
-        .send({ storeId, template: 'small_orders', ...body });
+        .send({ storeId, ...body });
 
     async function generatedGoals(
       body: Record<string, unknown> = {},
@@ -941,10 +941,7 @@ describe('admin AI ordering eval API', () => {
     it('returns goals the start endpoint accepts as they are', async () => {
       // The guest hangs, so the started run is there to cancel.
       useModels(fakeRuntime([]), scriptedGuest([{ hang: true }]).model);
-      const goals = await generatedGoals({
-        template: 'large_orders',
-        count: 100,
-      });
+      const goals = await generatedGoals({ count: 100 });
 
       expect(goals).toHaveLength(100);
       expect(new Set(goals.map((candidate) => candidate.id)).size).toBe(100);
@@ -968,13 +965,14 @@ describe('admin AI ordering eval API', () => {
       });
     });
 
-    it('returns the coverage with the goals', async () => {
+    it('returns the coverage and the menu with the goals', async () => {
       const response = await generate({ count: 10 });
 
       expect(response.body.data.coverage).toMatchObject({
         sampled: 10,
         skipped: 0,
       });
+      expect(response.body.data.menu).toEqual(AI_ORDERING_MENU_FIXTURE);
     });
 
     it('draws 20 goals unless a count is given', async () => {
@@ -986,7 +984,6 @@ describe('admin AI ordering eval API', () => {
       { count: 0 },
       { count: 101 },
       { count: 1.5 },
-      { template: 'medium_orders' },
       { includeSoldOut: 'no' },
       { storeId: '' },
     ])('refuses %o', async (body) => {
@@ -1022,11 +1019,11 @@ describe('admin AI ordering eval API', () => {
       expect(soldOutGoals(goals)).toEqual([]);
     });
 
-    it('draws bigger orders from the large template', async () => {
-      const small = await generatedGoals({ count: 100 });
+    it('draws bigger orders from the order size rules', async () => {
+      const small = await generatedGoals({ count: 100, groupIds: [] });
       const large = await generatedGoals({
-        template: 'large_orders',
         count: 100,
+        groupIds: ['order_size'],
       });
 
       expect(lineCount(large)).toBeGreaterThan(lineCount(small));
@@ -1051,7 +1048,6 @@ describe('admin AI ordering eval API', () => {
       });
       const request = {
         storeId,
-        template: 'small_orders',
         includeSoldOut: true,
         count: 5,
       } as const;
@@ -1098,7 +1094,7 @@ describe('admin AI ordering eval API', () => {
       const response = await request(app)
         .post(GOALS)
         .set('Authorization', token('user-merchant', false))
-        .send({ storeId, template: 'small_orders' });
+        .send({ storeId });
 
       expect(response.status).toBe(403);
     });

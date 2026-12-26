@@ -5,9 +5,9 @@
 
 import { availableOptions } from '@src/modules/aiOrdering/evaluation/generator/catalog';
 import {
+  drawWeighted,
   leastUsed,
   pickOne,
-  randomInt,
 } from '@src/modules/aiOrdering/evaluation/generator/draw';
 
 import type {
@@ -209,20 +209,14 @@ export type GeneratorLine = {
   choices: LineChoice[];
 };
 
-export function drawQuantity(
-  random: Random,
-  quantities: readonly { value: number; weight: number }[],
-): number {
-  const total = quantities.reduce((sum, q) => sum + q.weight, 0);
-  let remaining = random() * total;
+/** How many of one product a line orders, mostly one. */
+export const QUANTITIES = [
+  { value: 1, weight: 75 },
+  { value: 2, weight: 18 },
+  { value: 3, weight: 5 },
+  { value: 4, weight: 2 },
+] as const;
 
-  for (const quantity of quantities) {
-    remaining -= quantity.weight;
-
-    if (remaining < 0) {
-      return quantity.value;
-    }
-  }
-
-  return quantities[randomInt(random, 0, quantities.length - 1)]!.value;
+export function drawQuantity(random: Random): number {
+  return drawWeighted<number>(random, QUANTITIES);
 }

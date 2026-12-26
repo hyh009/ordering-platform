@@ -98,6 +98,7 @@ const mocks = vi.hoisted(() => {
   return {
     repository,
     findStore: vi.fn(),
+    findStores: vi.fn(),
     reset() {
       rules = [];
       groups = [];
@@ -127,7 +128,10 @@ vi.mock('@src/repositories/user/repository', () => ({
 }));
 
 vi.mock('@src/repositories/store/repository', () => ({
-  storeRepository: { findById: mocks.findStore, findByIds: vi.fn() },
+  storeRepository: {
+    findById: mocks.findStore,
+    findByIds: mocks.findStores,
+  },
 }));
 
 const app = createApp();
@@ -190,6 +194,14 @@ describe('admin AI ordering eval rules and groups', () => {
         ? { ...AI_ORDERING_STORE_FIXTURE, id: storeId }
         : null,
     );
+    // The other store is gone by the time groups are listed.
+    mocks.findStores
+      .mockReset()
+      .mockImplementation(async (ids: string[]) =>
+        ids
+          .filter((id) => id === STORE_ID)
+          .map(() => AI_ORDERING_STORE_FIXTURE),
+      );
     vi.spyOn(aiOrderingEvalService, 'loadStoreSnapshot').mockResolvedValue({
       store: AI_ORDERING_STORE_FIXTURE,
       menu: AI_ORDERING_MENU_FIXTURE,
@@ -263,6 +275,14 @@ describe('admin AI ordering eval rules and groups', () => {
       );
     });
 
+    it('saves a custom order size rule', async () => {
+      const action = { kind: 'order_size', min: 1, max: 25 };
+      const created = await call('post', RULES, { name: 'Any size', action });
+
+      expect(created.status).toBe(201);
+      expect(created.body.data.rule).toMatchObject({ action, builtIn: false });
+    });
+
     it.each([
       { name: '' },
       { name: 'x'.repeat(121) },
@@ -272,6 +292,12 @@ describe('admin AI ordering eval rules and groups', () => {
       { action: { kind: 'instruction', text: '  ' } },
       { action: { kind: 'instruction', text: 'x'.repeat(501) } },
       { action: { kind: 'instruction', text: 'ok', extra: 1 } },
+      { action: { kind: 'order_size', min: 0, max: 2 } },
+      { action: { kind: 'order_size', min: 1, max: 26 } },
+      { action: { kind: 'order_size', min: 3, max: 2 } },
+      { action: { kind: 'order_size', min: 1.5, max: 2 } },
+      { action: { kind: 'order_size', min: 1 } },
+      { action: { kind: 'order_size', min: 1, max: 2, extra: 1 } },
     ])('refuses %o', async (body) => {
       const response = await call('post', RULES, { ...question, ...body });
 
@@ -345,8 +371,21 @@ describe('admin AI ordering eval rules and groups', () => {
         name: 'Own',
         ruleIds,
         storeId: STORE_ID,
+        storeName: AI_ORDERING_STORE_FIXTURE.profile.displayName,
+        organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
         builtIn: false,
       });
+      expect(all).toContainEqual({
+        id: other,
+        name: 'Other',
+        ruleIds,
+        storeId: OTHER_STORE_ID,
+        builtIn: false,
+      });
+      expect(mocks.findStores).toHaveBeenNthCalledWith(1, [
+        STORE_ID,
+        OTHER_STORE_ID,
+      ]);
     });
 
     it('replaces a group, shared when storeId is left out, and deletes it', async () => {
@@ -450,7 +489,6 @@ describe('admin AI ordering eval rules and groups', () => {
       const group = await createGroup({ name: 'G', ruleIds: [rule] });
       const drawn = await call('post', GOALS, {
         storeId: STORE_ID,
-        template: 'small_orders',
         groupIds: [group.toUpperCase()],
       });
       const updated = await call('put', `${GROUPS}/${group.toUpperCase()}`, {
@@ -472,7 +510,6 @@ describe('admin AI ordering eval rules and groups', () => {
     const generate = (body: object = {}) =>
       call('post', GOALS, {
         storeId: STORE_ID,
-        template: 'small_orders',
         ...body,
       });
 
@@ -483,8 +520,8 @@ describe('admin AI ordering eval rules and groups', () => {
     it('draws from every built-in group when none is named', async () => {
       const { body } = await generate();
 
-      // Two orders, seven instructions and nine styles.
-      expect(body.data.coverage.rules).toHaveLength(18);
+      // Two orders, three sizes, seven instructions and nine styles.
+      expect(body.data.coverage.rules).toHaveLength(21);
       expect(body.data.coverage.defaultStyles).toEqual([]);
     });
 

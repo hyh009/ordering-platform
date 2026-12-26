@@ -126,15 +126,8 @@ export const startAiOrderingEvalRunRequestSchema = z.object({
     .optional(),
 });
 
-/** The shipped suite configs a batch of goals can be drawn from. */
-export const aiOrderingEvalGoalTemplates = [
-  'small_orders',
-  'large_orders',
-] as const;
-
 export const generateAiOrderingEvalGoalsRequestSchema = z.object({
   storeId: evalIdSchema,
-  template: z.enum(aiOrderingEvalGoalTemplates),
   includeSoldOut: z.boolean().default(true),
   count: z.number().int().min(1).max(100).default(20),
   /**
@@ -207,10 +200,10 @@ export const aiOrderingEvalStopReasons = [
 ] as const;
 
 /**
- * Whether a conversation's final cart matched what its goal expected. Only a
- * finished conversation whose goal says what to expect is graded: stop reason
- * `done` compares the carts, `stalled` and `budget_exceeded` are `fail`, and
- * any other reason, or none, is `ungraded`.
+ * Whether a conversation's final cart matched what its goal expected. The carts
+ * are compared for a finished conversation whose goal says what to expect and
+ * which stopped by `done`, `stalled` or `budget_exceeded`; any other is
+ * `ungraded`.
  */
 export const aiOrderingEvalCartGrades = ['pass', 'fail', 'ungraded'] as const;
 
@@ -236,8 +229,6 @@ export type StartAiOrderingEvalRunRequest = z.infer<
 export type AiOrderingEvalRunParams = z.infer<
   typeof aiOrderingEvalRunParamsSchema
 >;
-export type AiOrderingEvalGoalTemplate =
-  (typeof aiOrderingEvalGoalTemplates)[number];
 export type GenerateAiOrderingEvalGoalsRequest = z.infer<
   typeof generateAiOrderingEvalGoalsRequestSchema
 >;
@@ -505,9 +496,9 @@ export type AiOrderingEvalGoalCoverageDto = {
   }[];
   /** Styles with no rule selected whose plain default some goal used. */
   defaultStyles: AiOrderingEvalStyle[];
-  /** Goals by order size bucket. */
+  /** Goals by the number of different products on their list. */
   sizes: Record<string, number>;
-  /** Goals whose size bucket asked for more products than the menu offers. */
+  /** Goals that asked for more products than the menu offers. */
   cappedByMenu: number;
   /** Lines by the quantity they were first ordered at. */
   quantities: Record<string, number>;
@@ -525,6 +516,8 @@ export type AiOrderingEvalGoalCoverageDto = {
 export type GenerateAiOrderingEvalGoalsSuccessResponse = ApiSuccessResponse<{
   goals: AiOrderingEvalGoal[];
   coverage: AiOrderingEvalGoalCoverageDto;
+  /** The menu the goals were drawn from. */
+  menu: PublicMenuDto;
 }>;
 
 export type StartAiOrderingEvalRunSuccessResponse = ApiSuccessResponse<{

@@ -1,0 +1,6 @@
+{
+  "id": "basic",
+  "seed": 1,
+  "cases": { "sampled": 20, "repeats": 1 },
+  "locale": "zh-TW"
+}
