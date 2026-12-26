@@ -76,11 +76,17 @@ function quantities(lines: ResolvedLine[]): Map<string, number> {
   return result;
 }
 
+/** The stops after which the cart shows what the conversation came to. */
+const COMPARED_STOP_REASONS: ReadonlySet<SimulatorStopReason> = new Set([
+  'done',
+  'stalled',
+  'budget_exceeded',
+]);
+
 /**
- * Only a `finished` conversation whose goal says what to expect is graded, and
- * then by how it stopped: `done` compares the carts; `stalled` and
- * `budget_exceeded` fail, as the order was never finished; any other reason, or
- * none, is ungraded, as nothing was really tested.
+ * Compares the carts of a `finished` conversation whose goal says what to
+ * expect and which stopped by `done`, `stalled` or `budget_exceeded`. Any other
+ * one is ungraded, as nothing was really tested.
  */
 export function gradeFinalCart(input: {
   status: AiOrderingEvalConversationStatus;
@@ -94,18 +100,11 @@ export function gradeFinalCart(input: {
       ? expectedFinalCart(input.goal, input.menu)
       : undefined;
 
-  if (!expected) {
-    return 'ungraded';
-  }
-
   if (
-    input.stopReason === 'stalled' ||
-    input.stopReason === 'budget_exceeded'
+    !expected ||
+    !input.stopReason ||
+    !COMPARED_STOP_REASONS.has(input.stopReason)
   ) {
-    return 'fail';
-  }
-
-  if (input.stopReason !== 'done') {
     return 'ungraded';
   }
 

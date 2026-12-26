@@ -181,8 +181,8 @@ describe('gradeFinalCart', () => {
 
   it.each([
     ['done', 'pass'],
-    ['stalled', 'fail'],
-    ['budget_exceeded', 'fail'],
+    ['stalled', 'pass'],
+    ['budget_exceeded', 'pass'],
     ['assistant_error', 'ungraded'],
     ['simulator_error', 'ungraded'],
     ['timeout', 'ungraded'],
@@ -202,6 +202,15 @@ describe('gradeFinalCart', () => {
           finalOwnCart: [line('prod-rice', 1)],
         }),
       ).toBe(result);
+    },
+  );
+
+  it.each(['stalled', 'budget_exceeded'] as const)(
+    'fails a differing cart stopped by %s',
+    (reason) => {
+      expect(grade([step('order', [rice(1)])], [], 'finished', reason)).toBe(
+        'fail',
+      );
     },
   );
 

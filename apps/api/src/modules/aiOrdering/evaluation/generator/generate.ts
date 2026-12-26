@@ -13,13 +13,14 @@ import {
   hashGeneratorConfig,
 } from '@src/modules/aiOrdering/evaluation/generator/config';
 import {
-  createBalancer,
+  drawTowardMiddle,
   leastUsed,
   randomInt,
   shuffle,
 } from '@src/modules/aiOrdering/evaluation/generator/draw';
 import {
   OPTION_CHOICES,
+  QUANTITIES,
   drawChoices,
   drawQuantity,
   pairKey,
@@ -28,6 +29,7 @@ import {
 import { checkPinned } from '@src/modules/aiOrdering/evaluation/generator/pinned';
 import {
   createRuleDealer,
+  createSizeDrawer,
   createStyleDrawer,
   DEFAULT_KNOBS,
   STYLES,
@@ -58,7 +60,10 @@ import type {
   SaidMode,
 } from '@src/modules/aiOrdering/evaluation/generator/options';
 import type { PinnedCheck } from '@src/modules/aiOrdering/evaluation/generator/pinned';
-import type { TestedRule } from '@src/modules/aiOrdering/evaluation/generator/rules';
+import type {
+  SizeRule,
+  TestedRule,
+} from '@src/modules/aiOrdering/evaluation/generator/rules';
 import type { ItemText } from '@src/modules/aiOrdering/evaluation/generator/text';
 import type {
   SimulatorExpectedLine,
@@ -67,6 +72,8 @@ import type {
   SimulatorGoalStep,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
+/** Products per order when no size rule is selected. */
+const DEFAULT_ORDER_SIZE = { min: 1, max: 2 };
 const MIN_TURNS = 30;
 const MAX_TURNS = 100;
 /** The contract's caps on a goal's answers and a step's text. */
@@ -294,10 +301,14 @@ function soldOutStep(
   };
 }
 
-/** A goal and what it really carries: the tested rule and the styles it uses. */
+/**
+ * A goal and what it really carries: the tested rule, the size rule and the
+ * styles it uses.
+ */
 type SampledGoal = {
   goal: Omit<SimulatorGoal, 'rules'>;
   tested: TestedRule | undefined;
+  size: SizeRule | undefined;
   styles: AiOrderingEvalStyle[];
 };
 
@@ -309,9 +320,8 @@ function createSampler(
   coverage: GeneratorCoverage,
   dealer: ReturnType<typeof createRuleDealer>,
   styleDrawer: ReturnType<typeof createStyleDrawer>,
+  sizeDrawer: ReturnType<typeof createSizeDrawer>,
 ) {
-  const pickSize = createBalancer();
-
   return (id: string): SampledGoal | undefined => {
     const goalSeed = randomInt(random, 0, 2 ** 31 - 1);
     // Without a rule to test, the goal is a plain order.
@@ -332,8 +342,9 @@ function createSampler(
     }
 
     const knobs = styleDrawer.draw(random, tested);
-    const size = pickSize(random, config.items.sizes);
-    const wanted = randomInt(random, ...size.lines);
+    const size = sizeDrawer.draw(random, tested);
+    const { min, max } = size?.action ?? DEFAULT_ORDER_SIZE;
+    const wanted = drawTowardMiddle(random, min, max);
     const available = catalog.orderable.filter(
       (p) => p.id !== soldOut?.product.id,
     );
@@ -366,7 +377,7 @@ function createSampler(
     ]);
     const lines: GeneratorLine[] = products.map((product) => ({
       product,
-      quantity: drawQuantity(random, config.items.qty),
+      quantity: drawQuantity(random),
       choices: drawChoices(random, product, knobs.options, usage),
     }));
     const { steps, answers, cart } = renderList(config, catalog, lines, knobs);
@@ -399,7 +410,7 @@ function createSampler(
       saysOptions ||= choices.some((choice) => choice.optionIds.length > 0);
     }
 
-    coverage.sizes[size.id] = (coverage.sizes[size.id] ?? 0) + 1;
+    coverage.sizes[lines.length] = (coverage.sizes[lines.length] ?? 0) + 1;
 
     // The options style shows only where there is an option to say or hold back.
     const usesOptions =
@@ -407,6 +418,7 @@ function createSampler(
 
     return {
       tested,
+      size,
       styles: [
         'delivery',
         'naming',
@@ -497,9 +509,9 @@ export function generateGoals(
     rules: [],
     stylePairs: [],
     defaultStyles: [],
-    sizes: Object.fromEntries(config.items.sizes.map((s) => [s.id, 0])),
+    sizes: {},
     cappedByMenu: 0,
-    quantities: Object.fromEntries(config.items.qty.map((q) => [q.value, 0])),
+    quantities: Object.fromEntries(QUANTITIES.map((q) => [q.value, 0])),
     optionPairs: [],
     neverPicked: [],
     unorderable: [],
@@ -533,6 +545,7 @@ export function generateGoals(
     coverage,
     dealer,
     styleDrawer,
+    createSizeDrawer(config.rules),
   );
   const counts = new Map<string, number>();
   const stylePairs = new Map<string, GeneratorCoverage['stylePairs'][number]>();
@@ -550,16 +563,17 @@ export function generateGoals(
 
     coverage.sampled += 1;
 
-    const { goal, tested, styles } = sampled;
+    const { goal, tested, size, styles } = sampled;
     const used = styleDrawer.selected.filter((style) => styles.includes(style));
     const carried = config.rules.filter(
       ({ id, action }) =>
         id === tested?.id ||
+        id === size?.id ||
         (action.kind === 'style' &&
           used.includes(action.style) &&
           goal.knobs[action.style] === action.value),
     );
-    // The tested rule first, then the styles.
+    // The tested rule first.
     carried.sort(
       (a, b) => Number(b.id === tested?.id) - Number(a.id === tested?.id),
     );
@@ -607,13 +621,15 @@ export function generateGoals(
 
     let reason: AiOrderingEvalUncoveredReason;
 
-    if (action.kind !== 'style') {
+    if (action.kind !== 'style' && action.kind !== 'order_size') {
       reason = dealer.uncovered(id);
     } else if (coverage.skipped && !coverage.sampled) {
-      // The menu can make no goal for any style to show in.
+      // The menu can make no goal for any style or size to show in.
       reason = 'menu_too_small';
-    } else {
+    } else if (action.kind === 'style') {
       reason = styleDrawer.uncovered(action.style, action.value);
+    } else {
+      reason = 'not_enough_goals';
     }
 
     return { id, name, count, reason };

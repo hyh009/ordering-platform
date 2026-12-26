@@ -72,10 +72,12 @@ router.use(requireAuth, requireSuperAdmin());
  *             enum: [delivery, naming, tone, options]
  *         sizes:
  *           type: object
+ *           description: Goals by the number of different products on their list.
  *           additionalProperties:
  *             type: integer
  *         cappedByMenu:
  *           type: integer
+ *           description: Goals that asked for more products than the menu offers.
  *         quantities:
  *           type: object
  *           additionalProperties:
@@ -122,10 +124,10 @@ router.use(requireAuth, requireSuperAdmin());
  *     summary: Draw a batch of simulated-guest goals for a store
  *     description: >
  *       Tests the rules of the chosen groups on the store's menu, spread evenly
- *       over the goals, with a new seed on every call. The small or large
- *       orders template decides only order sizes and quantities. No model is
- *       called and nothing is stored. The goals can be sent as they are to start an eval run. A menu
- *       that yields no goals gives an empty list.
+ *       over the goals, with a new seed on every call. Order size rules are
+ *       spread evenly too; with none, an order holds 1 or 2 products. No model
+ *       is called and nothing is stored. The goals can be sent as they are to
+ *       start an eval run. A menu that yields no goals gives an empty list.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -134,13 +136,10 @@ router.use(requireAuth, requireSuperAdmin());
  *         application/json:
  *           schema:
  *             type: object
- *             required: [storeId, template]
+ *             required: [storeId]
  *             properties:
  *               storeId:
  *                 type: string
- *               template:
- *                 type: string
- *                 enum: [small_orders, large_orders]
  *               includeSoldOut:
  *                 type: boolean
  *                 default: true
@@ -181,6 +180,8 @@ router.use(requireAuth, requireSuperAdmin());
  *                         $ref: '#/components/schemas/AiOrderingEvalGoal'
  *                     coverage:
  *                       $ref: '#/components/schemas/AiOrderingEvalGoalCoverage'
+ *                     menu:
+ *                       $ref: '#/components/schemas/AiOrderingEvalMenu'
  *       400:
  *         description: >
  *           `VALIDATION_ERROR`: invalid body;

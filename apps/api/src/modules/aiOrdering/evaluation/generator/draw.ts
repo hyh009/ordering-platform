@@ -26,35 +26,35 @@ export function leastUsed<T>(
   return shuffle(random, values).sort((a, b) => usage(a) - usage(b));
 }
 
-/**
- * Balanced picking that follows weights as long-run shares. Every pick each
- * candidate earns its share and the picked one pays one, so whoever is furthest
- * behind goes next.
- */
-export function createBalancer() {
-  const credits = new Map<string, number>();
+export function drawWeighted<T>(
+  random: Random,
+  choices: readonly { value: T; weight: number }[],
+): T {
+  let remaining =
+    random() * choices.reduce((sum, choice) => sum + choice.weight, 0);
 
-  return <T extends { id: string; weight: number }>(
-    random: Random,
-    candidates: readonly T[],
-  ): T => {
-    const total = candidates.reduce((sum, c) => sum + c.weight, 0);
+  for (const { value, weight } of choices) {
+    remaining -= weight;
 
-    for (const candidate of candidates) {
-      credits.set(
-        candidate.id,
-        (credits.get(candidate.id) ?? 0) + candidate.weight / total,
-      );
+    if (remaining < 0) {
+      return value;
     }
+  }
 
-    // Rounded, so that float drift does not decide what the seed should.
-    const credit = (c: T) => Math.round((credits.get(c.id) ?? 0) * 1e6);
-    const picked = shuffle(random, candidates).sort(
-      (a, b) => credit(b) - credit(a),
-    )[0]!;
+  return choices.at(-1)!.value;
+}
 
-    credits.set(picked.id, credits.get(picked.id)! - 1);
-
-    return picked;
-  };
+/** The middle of the range more often than its ends: 3..8 weighs 1,2,3,3,2,1. */
+export function drawTowardMiddle(
+  random: Random,
+  min: number,
+  max: number,
+): number {
+  return drawWeighted(
+    random,
+    Array.from({ length: max - min + 1 }, (_, index) => ({
+      value: min + index,
+      weight: Math.min(index, max - min - index) + 1,
+    })),
+  );
 }

@@ -8,7 +8,6 @@ import {
   BUILT_IN_RULES,
   generateGoals,
   generatorConfigSchema,
-  templateConfig,
 } from '../src/modules/aiOrdering/evaluation/generator/index.js';
 import { gradeFinalCart } from '../src/modules/aiOrdering/evaluation/grading.js';
 import { renderSimulatorBrief } from '../src/modules/aiOrdering/evaluation/simulator/brief.js';
@@ -27,18 +26,22 @@ const FIXTURE = AI_ORDERING_MENU_FIXTURE;
 
 function config(
   overrides: Partial<GeneratorConfigInput> = {},
-  lines: [number, number] = [2, 2],
 ): GeneratorConfigInput {
   return {
     id: 'suite',
     seed: 7,
     cases: { sampled: 20 },
     locale: 'zh-TW',
-    items: { sizes: [{ id: 'only', lines, weight: 1 }] },
     rules: [],
     ...overrides,
   };
 }
+
+const sized = (min: number, max: number, id = `size_${min}_${max}`): Rule => ({
+  id,
+  name: `rule ${id}`,
+  action: { kind: 'order_size', min, max },
+});
 
 const builtIn = (...ids: string[]): Rule[] =>
   ids.map((id) => BUILT_IN_RULES.find((rule) => rule.id === id)!);
@@ -176,41 +179,36 @@ describe('AI ordering goal generator', () => {
   });
 
   describe('the list', () => {
-    it.each(['small_orders', 'large_orders'] as const)(
-      'is the expected cart on every step, with every rule (%s)',
-      (template) => {
-        const batch = generateGoals(
-          templateConfig(template, {
-            seed: 3,
-            count: 100,
-            rules: [...BUILT_IN_RULES],
-          }),
-          FIXTURE,
-        );
-        const menu = createSimulatorMenu(FIXTURE, 'zh-TW');
+    it('is the expected cart on every step, with every rule', () => {
+      const batch = generateGoals(
+        config({
+          seed: 3,
+          cases: { sampled: 100 },
+          rules: [...BUILT_IN_RULES],
+        }),
+        FIXTURE,
+      );
+      const menu = createSimulatorMenu(FIXTURE, 'zh-TW');
 
-        expectParsable(batch);
-        expect(Math.min(...Object.values(ruleCounts(batch)))).toBeGreaterThan(
-          0,
-        );
+      expectParsable(batch);
+      expect(Math.min(...Object.values(ruleCounts(batch)))).toBeGreaterThan(0);
 
-        for (const goal of batch.goals) {
-          for (const cart of carts(goal)) {
-            expect(cart).toEqual(list(goal));
-          }
-
-          const [first] = goal.steps;
-          expect(first!.kind).toBe('order');
-          expect(first!.text).toMatch(/^最後要買的是：/);
-
-          for (const line of list(goal)) {
-            expect(first!.text).toContain(
-              `${menu.productName(line.productId)} x${line.quantity}`,
-            );
-          }
+      for (const goal of batch.goals) {
+        for (const cart of carts(goal)) {
+          expect(cart).toEqual(list(goal));
         }
-      },
-    );
+
+        const [first] = goal.steps;
+        expect(first!.kind).toBe('order');
+        expect(first!.text).toMatch(/^最後要買的是：/);
+
+        for (const line of list(goal)) {
+          expect(first!.text).toContain(
+            `${menu.productName(line.productId)} x${line.quantity}`,
+          );
+        }
+      }
+    });
 
     it('is split over steps only when it is too long for one', () => {
       const long = menuOf(
@@ -221,7 +219,7 @@ describe('AI ordering goal generator', () => {
         ),
       );
       const batch = generateGoals(
-        config({ rules: [instruction('one')] }, [20, 20]),
+        config({ rules: [instruction('one'), sized(20, 20)] }),
         long,
       );
 
@@ -257,7 +255,7 @@ describe('AI ordering goal generator', () => {
       'covers every feasible rule evenly (seed %i)',
       (seed) => {
         const batch = generateGoals(
-          config({ seed, rules: [...BUILT_IN_RULES] }, [1, 2]),
+          config({ seed, rules: [...BUILT_IN_RULES] }),
           FIXTURE,
         );
         const counts = ruleCounts(batch);
@@ -287,7 +285,10 @@ describe('AI ordering goal generator', () => {
 
     it('wants the sold-out item on top of the list, never in the cart', () => {
       const batch = generateGoals(
-        config({ cases: { sampled: 40 }, rules: builtIn('sold_out') }),
+        config({
+          cases: { sampled: 40 },
+          rules: [...builtIn('sold_out'), sized(2, 2)],
+        }),
         FIXTURE,
       );
 
@@ -394,7 +395,7 @@ describe('AI ordering goal generator', () => {
         FIXTURE.modifiers,
       );
       const { goals } = generateGoals(
-        config({ rules: [instruction('one', 'swap', true)] }, [1, 2]),
+        config({ rules: [instruction('one', 'swap', true)] }),
         menu,
       );
 
@@ -413,7 +414,10 @@ describe('AI ordering goal generator', () => {
         FIXTURE.modifiers,
       );
       const { goals } = generateGoals(
-        config({ cases: { sampled: 40 }, rules: [instruction('one')] }, [4, 6]),
+        config({
+          cases: { sampled: 40 },
+          rules: [instruction('one'), sized(4, 6)],
+        }),
         menu,
       );
       const names = createSimulatorMenu(menu, 'zh-TW');
@@ -443,7 +447,7 @@ describe('AI ordering goal generator', () => {
 
     it('leaves a product off the list for an instruction to name', () => {
       const batch = generateGoals(
-        config({ rules: [instruction('one')] }, [3, 3]),
+        config({ rules: [instruction('one'), sized(3, 3)] }),
         menuOf([product('a'), product('b')]),
       );
 
@@ -624,7 +628,10 @@ describe('AI ordering goal generator', () => {
 
   describe('products and options', () => {
     it('picks no product again before every orderable one has been', () => {
-      const { goals, coverage } = generateGoals(config(), FIXTURE);
+      const { goals, coverage } = generateGoals(
+        config({ rules: [sized(2, 2)] }),
+        FIXTURE,
+      );
       const usage = new Map(
         [
           'prod-milk-tea',
@@ -666,24 +673,18 @@ describe('AI ordering goal generator', () => {
       }
     });
 
-    it('orders a large quantity outright when the menu draw allows it', () => {
-      const { goals, coverage } = generateGoals(
-        config({
-          items: {
-            sizes: [{ id: 'only', lines: [2, 2], weight: 1 }],
-            qty: [{ value: 12, weight: 1 }],
-          },
-        }),
-        FIXTURE,
+    it('orders mostly one of a product, rarely up to four', () => {
+      const { coverage } = generateGoals(
+        config({ cases: { sampled: 1000 }, rules: [sized(2, 2)] }),
+        BIG_MENU,
       );
+      const share = (quantity: string) => coverage.quantities[quantity]! / 2000;
 
-      expect(coverage.quantities).toEqual({ 12: 40 });
-
-      for (const goal of goals) {
-        expect(goal.steps).toHaveLength(1);
-        expect(goal.steps[0]!.text).toContain(' x12');
-        expect(list(goal).map((line) => line.quantity)).toEqual([12, 12]);
-      }
+      expect(Object.keys(coverage.quantities)).toEqual(['1', '2', '3', '4']);
+      expect(share('1')).toBeCloseTo(0.75, 1);
+      expect(share('2')).toBeCloseTo(0.18, 1);
+      expect(share('3')).toBeCloseTo(0.05, 1);
+      expect(coverage.quantities['4']).toBeGreaterThan(0);
     });
 
     it('leaves optional choices empty half the time, and rarely takes the most', () => {
@@ -752,31 +753,103 @@ describe('AI ordering goal generator', () => {
   });
 
   describe('order size and turn limit', () => {
-    it('draws sizes by their weights', () => {
-      const { coverage } = generateGoals(
+    const sizes = (rules: Rule[], sampled = 20) =>
+      generateGoals(config({ cases: { sampled }, rules }), BIG_MENU).coverage
+        .sizes;
+
+    it('spreads the goals evenly over the size rules', () => {
+      const rules = [sized(1, 1), sized(2, 2), sized(3, 3)];
+      const batch = generateGoals(config({ rules }), BIG_MENU);
+
+      expect(spread(Object.values(ruleCounts(batch)))).toBeLessThanOrEqual(1);
+      expect(spread(Object.values(batch.coverage.sizes))).toBeLessThanOrEqual(
+        1,
+      );
+      expect(Object.keys(batch.coverage.sizes)).toEqual(['1', '2', '3']);
+    });
+
+    it('counts two rules with the same range apart', () => {
+      const batch = generateGoals(
+        config({ rules: [sized(2, 2, 'a'), sized(2, 2, 'b')] }),
+        BIG_MENU,
+      );
+
+      expect(ruleCounts(batch)).toEqual({ a: 10, b: 10 });
+      expect(batch.coverage.sizes).toEqual({ 2: 20 });
+    });
+
+    it('draws the middle of a range more often than its ends', () => {
+      const counts = sizes([sized(3, 8)], 1000);
+      const expected = { 3: 1, 4: 2, 5: 3, 6: 3, 7: 2, 8: 1 };
+
+      expect(Object.keys(counts)).toEqual(Object.keys(expected));
+
+      for (const [size, weight] of Object.entries(expected)) {
+        expect(counts[size]! / 1000).toBeCloseTo(weight / 12, 1);
+      }
+    });
+
+    it('splits 1 to 2 in half, and keeps 5 to 5 at 5', () => {
+      const oneOrTwo = sizes([sized(1, 2)], 1000);
+
+      expect(oneOrTwo['1']! / 1000).toBeCloseTo(0.5, 1);
+      expect(oneOrTwo['2']! / 1000).toBeCloseTo(0.5, 1);
+      expect(sizes([sized(5, 5)])).toEqual({ 5: 20 });
+    });
+
+    it('orders 1 or 2 products with no size rule', () => {
+      expect(Object.keys(sizes([instruction('one')], 100))).toEqual(['1', '2']);
+    });
+
+    it('names the size rule in the goal, apart from the tested rule', () => {
+      const batch = generateGoals(
+        config({ rules: [sized(2, 2), instruction('one')] }),
+        BIG_MENU,
+      );
+
+      expect(batch.goals[0]!.rules).toEqual(['rule one', 'rule size_2_2']);
+      expect(batch.coverage.stylePairs).toEqual([]);
+    });
+
+    it('prefers a size a tested rule has not been seen with', () => {
+      const { goals } = generateGoals(
         config({
-          cases: { sampled: 100 },
-          items: {
-            sizes: [
-              { id: 'small', lines: [1, 2], weight: 70 },
-              { id: 'medium', lines: [3, 5], weight: 25 },
-              { id: 'large', lines: [6, 10], weight: 5 },
-            ],
-          },
+          cases: { sampled: 4 },
+          rules: [
+            instruction('one'),
+            instruction('two'),
+            sized(1, 1),
+            sized(2, 2),
+          ],
         }),
         BIG_MENU,
       );
 
-      expect(coverage.sizes).toEqual({ small: 70, medium: 25, large: 5 });
+      expect(new Set(goals.map((goal) => goal.rules.join())).size).toBe(4);
+    });
+
+    it('says why a size rule is in no goal', () => {
+      const rules = [sized(1, 1), sized(2, 2)];
+
+      expect(
+        Object.values(
+          reasons(
+            generateGoals(config({ cases: { sampled: 1 }, rules }), BIG_MENU),
+          ),
+        ),
+      ).toEqual(['not_enough_goals']);
+      expect(
+        Object.values(reasons(generateGoals(config({ rules }), menuOf([])))),
+      ).toEqual(['menu_too_small', 'menu_too_small']);
     });
 
     it('grows with the order, within 30 and 100', () => {
       const limit = (lines: number) =>
         generateGoals(
-          config({ cases: { sampled: 1 }, rules: builtIn('one_by_one') }, [
-            lines,
-            lines,
-          ]),
+          config({
+            cases: { sampled: 1 },
+            rules: [...builtIn('one_by_one'), sized(lines, lines)],
+          }),
           BIG_MENU,
         ).goals[0]!.maxTurns;
 
@@ -787,11 +860,12 @@ describe('AI ordering goal generator', () => {
     });
 
     it('degrades on a menu smaller than the order, or an empty one', () => {
-      const large = config({}, [6, 10]);
+      const large = config({ rules: [sized(6, 10)] });
       const small = generateGoals(large, menuOf([product('only')]));
 
       expect(orderedIds(small.goals[0]!)).toEqual(['only']);
       expect(small.coverage.cappedByMenu).toBe(20);
+      expect(small.coverage.sizes).toEqual({ 1: 20 });
 
       const empty = generateGoals({ ...large, rules: ORDER_RULES }, menuOf([]));
       expect(empty.goals).toEqual([]);
@@ -986,31 +1060,28 @@ describe('AI ordering goal generator', () => {
     });
   });
 
-  describe('example configs', () => {
-    it.each(['smallOrders', 'largeOrders'])(
-      '%s draws goals the contract accepts, on any menu',
-      (name) => {
-        const example = JSON.parse(
-          readFileSync(
-            new URL(
-              `../src/modules/aiOrdering/evaluation/generator/examples/${name}.json`,
-              import.meta.url,
-            ),
-            'utf8',
+  describe('example config', () => {
+    it('draws goals the contract accepts, on any menu', () => {
+      const example = JSON.parse(
+        readFileSync(
+          new URL(
+            '../src/modules/aiOrdering/evaluation/generator/examples/basic.json',
+            import.meta.url,
           ),
-        ) as GeneratorConfigInput;
+          'utf8',
+        ),
+      ) as GeneratorConfigInput;
 
-        for (const menu of [FIXTURE, BIG_MENU, menuOf([product('only')])]) {
-          for (const locale of ['zh-TW', 'en'] as const) {
-            const batch = generateGoals(
-              { ...example, locale, cases: { sampled: 60 } },
-              menu,
-            );
-            expect(batch.goals).toHaveLength(60);
-            expectParsable(batch);
-          }
+      for (const menu of [FIXTURE, BIG_MENU, menuOf([product('only')])]) {
+        for (const locale of ['zh-TW', 'en'] as const) {
+          const batch = generateGoals(
+            { ...example, locale, cases: { sampled: 60 } },
+            menu,
+          );
+          expect(batch.goals).toHaveLength(60);
+          expectParsable(batch);
         }
-      },
-    );
+      }
+    });
   });
 });

@@ -2,11 +2,6 @@
 
 import type { GeneratedBatch } from '@src/modules/aiOrdering/evaluation/generator/generate';
 
-const counts = (record: Record<string, number>) =>
-  Object.entries(record)
-    .map(([key, value]) => `${key} ${value}`)
-    .join(', ') || '(none)';
-
 const names = (products: { id: string; name: string }[]) =>
   products.map((p) => `${p.name} (${p.id})`).join(', ') || '(none)';
 
@@ -61,7 +56,11 @@ export function formatBatch(batch: GeneratedBatch): string {
         `    ${pair.ruleId} x ${pair.style}=${pair.value}: ${pair.count}`,
     ),
     `  styles left at their default: ${coverage.defaultStyles.join(', ') || '(none)'}`,
-    `  order sizes: ${counts(coverage.sizes)} (${coverage.cappedByMenu} capped by the menu)`,
+    `  goals by number of products: ${
+      Object.entries(coverage.sizes)
+        .map(([size, count]) => `${size}: ${count}`)
+        .join(', ') || '(none)'
+    } (${coverage.cappedByMenu} capped by the menu)`,
     `  lines by quantity: ${
       Object.entries(coverage.quantities)
         .map(([quantity, count]) => `x${quantity}: ${count}`)

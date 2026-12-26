@@ -40,6 +40,14 @@ router.use(requireAuth, requireSuperAdmin());
  *         storeId:
  *           type: string
  *           description: The only store that can use the group. Absent when shared.
+ *         storeName:
+ *           type: object
+ *           description: The store's name by locale, when groups are listed. Absent when shared or the store is gone.
+ *           additionalProperties:
+ *             type: string
+ *         organizationId:
+ *           type: string
+ *           description: The store's organization, present with `storeName`.
  *         builtIn:
  *           type: boolean
  *           description: Ships with the server and is read-only.

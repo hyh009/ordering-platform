@@ -14,7 +14,7 @@ import type { GeneratorConfig } from '@src/modules/aiOrdering/evaluation/generat
  * Dry run of the goal generator: prints the goals a config draws and what they
  * cover. No model is called.
  *
- *   pnpm --filter api goals -- --config src/modules/aiOrdering/evaluation/generator/examples/smallOrders.json
+ *   pnpm --filter api goals -- --config src/modules/aiOrdering/evaluation/generator/examples/basic.json
  *   pnpm --filter api goals -- --config my-suite.json --store <storeId> --out goals.json
  *
  * The menu is the frozen fixture unless `--store` names a real store, which is

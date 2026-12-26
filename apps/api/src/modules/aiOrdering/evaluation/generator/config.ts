@@ -1,6 +1,6 @@
 /**
  * The suite config: what a batch of goals is drawn from. The rules are the
- * shared contract's; the rest is the CLI's and the shipped templates'.
+ * shared contract's; the rest is the CLI's and the admin API's.
  */
 
 import { createHash } from 'node:crypto';
@@ -14,16 +14,12 @@ import {
 import { BUILT_IN_RULES } from '@src/modules/aiOrdering/evaluation/generator/builtIns';
 import { z } from 'zod';
 
-/** An order of this many lines still fits the goal's step and cart limits. */
-const MAX_LINES = 25;
-
 const idSchema = z
   .string()
   .trim()
   .min(1)
   .max(60)
   .regex(/^[\w-]+$/, 'Use letters, digits, "_" or "-".');
-const weightSchema = z.number().positive();
 
 const ruleSchema = z.strictObject({
   id: idSchema,
@@ -77,34 +73,6 @@ export const generatorConfigSchema = z
     /** Replaces the computed turn limit of every goal. */
     maxTurns: z.number().int().min(1).max(100).optional(),
     locale: z.enum(supportedLocales),
-    items: z.strictObject({
-      sizes: z
-        .array(
-          z.strictObject({
-            id: idSchema,
-            lines: z
-              .tuple([
-                z.number().int().min(1).max(MAX_LINES),
-                z.number().int().min(1).max(MAX_LINES),
-              ])
-              .refine(([min, max]) => min <= max, 'lines is [min, max].'),
-            weight: weightSchema,
-          }),
-        )
-        .min(1),
-      qty: z
-        .array(
-          z.strictObject({
-            value: z.number().int().min(1).max(99),
-            weight: weightSchema,
-          }),
-        )
-        .min(1)
-        .default([
-          { value: 1, weight: 1 },
-          { value: 2, weight: 1 },
-        ]),
-    }),
     /** The rules drawn from, each once. Left out, the built-in ones. */
     rules: z.array(ruleSchema).default(() => [...BUILT_IN_RULES]),
     pinned: z.array(pinnedSchema).default([]),
@@ -114,7 +82,6 @@ export const generatorConfigSchema = z
   })
   .superRefine((config, ctx) => {
     const lists: [string, string[]][] = [
-      ['size', config.items.sizes.map((size) => size.id)],
       ['rule', config.rules.map((rule) => rule.id)],
       ['pinned case', config.pinned.map((pinned) => pinned.id)],
     ];

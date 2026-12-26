@@ -463,7 +463,7 @@ classDiagram
   note for Promotion "collection: promotions\nplugin: mongoose-delete\nstore-owned discount definition\nunique: id"
   note for AiOrderingConversation "collection: aiOrderingConversations\nembedded turn snapshots\nNO TTL: retained for review and evaluation\nunique: storeId + cartId + participantId\nindex: storeId + createdAt desc"
   note for AiOrderingEvalRun "collection: aiOrderingEvalRuns\nsuper admin eval batch; menu snapshotted at start\nunique: id\nindex: createdAt desc"
-  note for AiOrderingEvalRule "collection: aiOrderingEvalRules\ncustom rules only; built-in ones ship in code\npublic id: _id"
+  note for AiOrderingEvalRule "collection: aiOrderingEvalRules\ncustom rules only; built-in ones ship in code\ncustom action kinds: instruction, order_size\npublic id: _id"
   note for AiOrderingEvalGroup "collection: aiOrderingEvalGroups\nno storeId: shared by every store\nruleIds may name built-in rules\npublic id: _id"
   note for AiOrderingEvalConversation "collection: aiOrderingEvalConversations\ncreated pending with its run; turns pushed as they finish\nunique: id\nindex: runId + index"
 ```

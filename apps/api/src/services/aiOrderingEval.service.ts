@@ -3,10 +3,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { MemorySaver } from '@langchain/langgraph';
 import { env } from '@src/config/env';
 import { resolveAiOrderingRuntime } from '@src/modules/aiOrdering';
-import {
-  generateGoals,
-  templateConfig,
-} from '@src/modules/aiOrdering/evaluation/generator';
+import { generateGoals } from '@src/modules/aiOrdering/evaluation/generator';
 import { createSimulatorCartEntity } from '@src/modules/aiOrdering/evaluation/simulator/cart';
 import { SimulatorDecisionRefused } from '@src/modules/aiOrdering/evaluation/simulator/errors';
 import { toSimulatorModelCall } from '@src/modules/aiOrdering/evaluation/simulator/trace';
@@ -196,23 +193,25 @@ export class AiOrderingEvalService {
 
   /**
    * A batch of simulated-guest goals testing the rules of the named groups on
-   * the store's menu, with a new seed each time. The template gives the order
-   * sizes and quantities. No model call, nothing written.
+   * the store's menu, with a new seed each time. No model call, nothing
+   * written.
    */
   public async generateStoreGoals(
     request: GenerateAiOrderingEvalGoalsRequest,
   ): Promise<GenerateAiOrderingEvalGoalsSuccessResponse['data']> {
     const { menu } = await this.loadStoreSnapshot(request.storeId);
-    const config = templateConfig(request.template, {
+    const config = {
+      id: 'eval',
       seed: this.deps.newSeed(),
-      count: request.count,
+      cases: { sampled: request.count },
+      locale: 'zh-TW' as const,
       rules: await this.deps.selectRules(request.storeId, request.groupIds),
-    });
+    };
     const { goals, coverage } = generateGoals(config, menu, {
       includeSoldOut: request.includeSoldOut,
     });
 
-    return { goals, coverage };
+    return { goals, coverage, menu };
   }
 
   /**
