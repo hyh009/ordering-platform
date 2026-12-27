@@ -5,7 +5,10 @@ import { env } from '@src/config/env';
 import { resolveAiOrderingRuntime } from '@src/modules/aiOrdering';
 import { generateGoals } from '@src/modules/aiOrdering/evaluation/generator';
 import { createSimulatorCartEntity } from '@src/modules/aiOrdering/evaluation/simulator/cart';
-import { SimulatorDecisionRefused } from '@src/modules/aiOrdering/evaluation/simulator/errors';
+import {
+  SimulatorConversationFull,
+  SimulatorDecisionRefused,
+} from '@src/modules/aiOrdering/evaluation/simulator/errors';
 import { toSimulatorModelCall } from '@src/modules/aiOrdering/evaluation/simulator/trace';
 import { createInMemoryAiOrderingRateLimiter } from '@src/modules/aiOrdering/rateLimit';
 import {
@@ -28,7 +31,11 @@ import { aiOrderingEvalRuleService } from '@src/services/aiOrderingEvalRule.serv
 import { createGuestCartItemOperations } from '@src/services/guestOrdering.service';
 import { publicStoreService } from '@src/services/publicStore.service';
 import { ERROR_CODES } from '@src/utils/errorCode.js';
-import { BadRequestError, NotFoundError } from '@src/utils/errors';
+import {
+  BadRequestError,
+  NotFoundError,
+  TooManyRequestsError,
+} from '@src/utils/errors';
 
 import type {
   AiOrderingEvalModelChoice,
@@ -118,10 +125,11 @@ export type AiOrderingEvalAssistant = SimulatorAssistantPort & {
  */
 const SIMULATOR_REQUESTS_PER_WINDOW = 1_000;
 
-/** The models we have run, offered when their route is configured. */
+/** The models a run can use, offered when their route is configured. */
 const EVAL_MODELS: AiOrderingEvalModelChoice[] = [
   { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
   { provider: 'bedrock-mantle', model: 'openai.gpt-oss-20b' },
+  { provider: 'bedrock-mantle', model: 'openai.gpt-oss-120b' },
 ];
 
 function defaultAssistantChoice(): AiOrderingEvalModelChoice {
@@ -379,16 +387,28 @@ export class AiOrderingEvalService {
       },
 
       async send({ message, answer }) {
-        const { response } = await startRun().sendMessage(claims, {
-          message,
-          locale: input.locale,
-          ...(answer
-            ? {
-                responseToPromptId: answer.promptId,
-                selectedOptionId: answer.optionId,
-              }
-            : {}),
-        });
+        const { response } = await startRun()
+          .sendMessage(claims, {
+            message,
+            locale: input.locale,
+            ...(answer
+              ? {
+                  responseToPromptId: answer.promptId,
+                  selectedOptionId: answer.optionId,
+                }
+              : {}),
+          })
+          .catch((error: unknown) => {
+            // By code: a rate limit is a 429 too, and is not this.
+            if (
+              error instanceof TooManyRequestsError &&
+              error.code === ERROR_CODES.AI_ORDERING_CONVERSATION_FULL
+            ) {
+              throw new SimulatorConversationFull(error.message);
+            }
+
+            throw error;
+          });
 
         if (response.type === 'proposal') {
           proposals.set(response.proposalId, response.operations);

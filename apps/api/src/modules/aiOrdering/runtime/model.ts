@@ -45,7 +45,11 @@ export function nextAiOrderingCallTimeoutMs(
 export type AiOrderingTextModel = {
   invoke(
     messages: BaseMessage[],
-    options?: { signal?: AbortSignal },
+    /**
+     * `seed` asks for the same answer to the same input. Best effort: only the
+     * OpenAI-compatible routes send it, and a provider may still vary.
+     */
+    options?: { signal?: AbortSignal; seed?: number },
   ): Promise<{ content: unknown }>;
 };
 

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aiOrderingModelMessageFor } from './fixtures/aiOrdering.js';
 import { goal, scriptedGuest } from './fixtures/aiOrderingSimulator.js';
+import { AI_ORDERING_MAX_TURNS_PER_CONVERSATION } from '../src/models/aiOrdering/model.js';
 import {
   AI_ORDERING_MENU_FIXTURE,
   AI_ORDERING_MODIFIER_FIXTURE,
@@ -283,7 +284,7 @@ describe('the simulator port on the real AI ordering service', () => {
           },
         ],
       }),
-      simulatorModel: scriptedGuest(['一碗白飯', '[ACCEPT]', '[END]']).model,
+      simulatorModel: scriptedGuest(['一碗白飯', '[ACCEPT]', '[SUBMIT]']).model,
       assistant: port,
       options: { menu: AI_ORDERING_MENU_FIXTURE, turnBudget: 6 },
     });
@@ -465,6 +466,32 @@ describe('the simulator port on the real AI ordering service', () => {
         ],
       },
     ]);
+  });
+
+  it("runs out of turns, not into an assistant error, at the assistant's message limit", async () => {
+    const limit = AI_ORDERING_MAX_TURNS_PER_CONVERSATION;
+    const { port } = assistant(
+      Array.from({ length: limit }, () =>
+        aiOrderingModelMessageFor({ type: 'message', reply: '好的' }),
+      ),
+    );
+
+    const record = await runSimulatedConversation({
+      goal: goal(),
+      simulatorModel: scriptedGuest(
+        Array.from({ length: limit + 1 }, (_, index) => `第 ${index} 個問題`),
+      ).model,
+      assistant: port,
+      options: { menu: AI_ORDERING_MENU_FIXTURE, turnBudget: limit + 10 },
+    });
+
+    expect(record.stopReason).toBe('budget_exceeded');
+    expect(record.stopDetail).toContain('reached its limit');
+    expect(
+      record.turns.filter((turn) =>
+        turn.events.some((event) => event.type === 'assistant'),
+      ),
+    ).toHaveLength(limit);
   });
 
   it('refuses to decide a proposal it never returned', async () => {

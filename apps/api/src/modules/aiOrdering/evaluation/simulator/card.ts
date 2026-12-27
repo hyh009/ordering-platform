@@ -17,7 +17,6 @@ import type { SimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator
 import type {
   SimulatorCardAction,
   SimulatorCartLine,
-  SimulatorDecision,
   SimulatorResolvedChoice,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
@@ -32,6 +31,7 @@ export type ProposalCardChoice = {
 
 export type ProposalCardItem = {
   operationId: string;
+  type: AiOrderingOperation['type'];
   /**
    * The name the card shows for the item, and what a pick names it by: the
    * product's menu name, or the headline when the cart line is not known.
@@ -47,9 +47,7 @@ export type ProposalCard = { items: ProposalCardItem[] };
 /** What each kind of problem carries, by the names the guest used. */
 type CardProblemFields = {
   no_card: object;
-  both_decisions: object;
   pick_without_accept: object;
-  reject_without_message: object;
   malformed_pick: { text: string };
   unknown_item: { item: string };
   unknown_choice: { item: string; choice: string };
@@ -67,12 +65,8 @@ export type CardProblem<K extends CardProblemKind = CardProblemKind> = {
 }[K];
 
 export type CardCheck =
-  | {
-      ok: true;
-      decision: SimulatorDecision;
-      /** Empty on reject. */
-      resolvedChoices: SimulatorResolvedChoice[];
-    }
+  /** The card can be accepted with these picks. */
+  | { ok: true; resolvedChoices: SimulatorResolvedChoice[] }
   | { ok: false; problems: CardProblem[] };
 
 const normalize = (name: string) => name.trim().toLowerCase();
@@ -87,6 +81,7 @@ export function buildProposalCard(
       if (operation.type === 'add_item') {
         return {
           operationId: operation.operationId,
+          type: operation.type,
           name: menu.productName(operation.item.productId),
           headline: operation.summaryWithoutChoices ?? operation.summary,
           choices: toChoices(operation.choices),
@@ -103,6 +98,7 @@ export function buildProposalCard(
 
       return {
         operationId: operation.operationId,
+        type: operation.type,
         name: line ? menu.productName(line.productId) : headline,
         headline,
         choices:
@@ -133,18 +129,15 @@ function toChoices(
 }
 
 /**
- * Judges a reply's card markers against the card on screen.
+ * Judges a reply's card markers against the card waiting for the guest.
  *
  * Picks name an item, a choice and an option; an item name shared by several
  * lines of the card answers each line that has that choice. Choices are
- * checked on the whole card, because accepting keeps every line. `message` is
- * the text beside the markers: a reject needs some, to say what the guest
- * wants instead.
+ * checked on the whole card, because accepting keeps every line.
  */
 export function checkCardAction(
   card: ProposalCard | null,
   action: SimulatorCardAction,
-  message: string,
 ): CardCheck {
   if (!card) {
     return { ok: false, problems: [{ kind: 'no_card' }] };
@@ -155,18 +148,9 @@ export function checkCardAction(
     text,
   }));
   const accepts = action.decisions.includes('accept');
-  const rejects = action.decisions.includes('reject');
-
-  if (accepts && rejects) {
-    problems.push({ kind: 'both_decisions' });
-  }
 
   if (!accepts && action.picks.length > 0) {
     problems.push({ kind: 'pick_without_accept' });
-  }
-
-  if (rejects && !accepts && !message) {
-    problems.push({ kind: 'reject_without_message' });
   }
 
   // What the guest picked, per line and choice.
@@ -222,7 +206,7 @@ export function checkCardAction(
     }
   }
 
-  if (accepts && !rejects) {
+  if (accepts) {
     for (const item of card.items) {
       for (const choice of item.choices) {
         const selectedCount =
@@ -258,13 +242,8 @@ export function checkCardAction(
     return { ok: false, problems: dedupe(problems) };
   }
 
-  if (!accepts) {
-    return { ok: true, decision: 'reject', resolvedChoices: [] };
-  }
-
   return {
     ok: true,
-    decision: 'accept',
     resolvedChoices: [...picked].map(([choiceKey, optionIds]) => {
       const [operationId = '', modifierId = ''] = choiceKey.split('\u0000');
 

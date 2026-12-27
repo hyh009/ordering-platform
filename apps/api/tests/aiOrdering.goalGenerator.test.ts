@@ -9,6 +9,7 @@ import {
   generateGoals,
   generatorConfigSchema,
 } from '../src/modules/aiOrdering/evaluation/generator/index.js';
+import { STEP_TEMPLATES } from '../src/modules/aiOrdering/evaluation/generator/text.js';
 import { gradeFinalCart } from '../src/modules/aiOrdering/evaluation/grading.js';
 import { renderSimulatorBrief } from '../src/modules/aiOrdering/evaluation/simulator/brief.js';
 import { createSimulatorMenu } from '../src/modules/aiOrdering/evaluation/simulator/menu.js';
@@ -204,10 +205,24 @@ describe('AI ordering goal generator', () => {
 
         for (const line of list(goal)) {
           expect(first!.text).toContain(
-            `${menu.productName(line.productId)} x${line.quantity}`,
+            `\n   - ${menu.productName(line.productId)} x${line.quantity}`,
           );
         }
       }
+    });
+
+    it('puts each product on its own line, with its options after it', () => {
+      const items = [
+        { name: '炒水蓮', quantity: 2, options: ['一般（葷）', '少油'] },
+        { name: '白飯', quantity: 1, options: [] },
+      ];
+
+      expect(STEP_TEMPLATES['zh-TW'].list(items, false)).toBe(
+        '最後要買的是：\n   - 炒水蓮 x2：一般（葷）、少油\n   - 白飯 x1',
+      );
+      expect(STEP_TEMPLATES.en.list(items, false)).toBe(
+        'What you want to end up with:\n   - 2 x 炒水蓮: 一般（葷）, 少油\n   - 1 x 白飯',
+      );
     });
 
     it('is split over steps only when it is too long for one', () => {
@@ -279,7 +294,8 @@ describe('AI ordering goal generator', () => {
           'order',
           'landmine',
         ]);
-        expect(goal.steps[1]!.text).toMatch(/^過程中：先問一下再點\n/);
+        // Nothing from the menu beside it: the guest asks when it needs to.
+        expect(goal.steps[1]!.text).toBe('過程中：先問一下再點');
       }
     });
 
@@ -401,51 +417,10 @@ describe('AI ordering goal generator', () => {
 
       for (const goal of goals) {
         expect(orderedIds(goal)).toContain('spicy');
-        expect(goal.steps.at(-1)!.text).toContain('品項spicy的選項：辣度');
       }
     });
 
-    it('names a few available things to act on an instruction with', () => {
-      const soldOut = product('gone', { isSoldOut: true });
-      const menu = menuOf(
-        [...FIXTURE.groups.flatMap((g) => g.products), soldOut].concat(
-          BIG_MENU.groups[0]!.products.slice(0, 10),
-        ),
-        FIXTURE.modifiers,
-      );
-      const { goals } = generateGoals(
-        config({
-          cases: { sampled: 40 },
-          rules: [instruction('one'), sized(4, 6)],
-        }),
-        menu,
-      );
-      const names = createSimulatorMenu(menu, 'zh-TW');
-
-      for (const goal of goals) {
-        const text = goal.steps.at(-1)!.text;
-        const listed = orderedIds(goal).map((id) => names.productName(id));
-        const others = /其他商品：([^；\n]+)/.exec(text)![1]!.split('、');
-        const withOptions = [...text.matchAll(/(?:^|；)([^；：\n]+)的選項：/g)];
-
-        expect(others).toHaveLength(5);
-
-        for (const name of others) {
-          expect(listed).not.toContain(name);
-          expect(['品項gone', '香雞排']).not.toContain(name);
-        }
-
-        expect(withOptions.length).toBeLessThanOrEqual(3);
-
-        for (const match of withOptions) {
-          expect(listed).toContain(match[1]!.replace('菜單上有的', ''));
-        }
-
-        expect(text).not.toContain('大辣');
-      }
-    });
-
-    it('leaves a product off the list for an instruction to name', () => {
+    it('leaves a product off the list for an instruction to use', () => {
       const batch = generateGoals(
         config({ rules: [instruction('one'), sized(3, 3)] }),
         menuOf([product('a'), product('b')]),
@@ -455,7 +430,6 @@ describe('AI ordering goal generator', () => {
 
       for (const goal of batch.goals) {
         expect(orderedIds(goal)).toHaveLength(1);
-        expect(goal.steps.at(-1)!.text).toContain('其他商品：品項');
       }
     });
 
