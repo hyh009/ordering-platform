@@ -7,6 +7,8 @@ export {
   startAiOrderingEvalRunRequestSchema,
 } from '@repo/shared';
 
+export { toEvalCartMatchRate } from './cartMatchRate';
+export type { EvalCartMatchRate } from './cartMatchRate';
 export { toEvalCartOutcome } from './cartOutcome';
 export type { EvalCartOutcome } from './cartOutcome';
 export { toEvalChatTurns } from './chatTurns';

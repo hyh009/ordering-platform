@@ -8,6 +8,7 @@ import {
   EvalStopReasonCounts,
 } from '@/features/admin/aiOrderingEval/components/EvalBadges';
 import { EvalCard } from '@/features/admin/aiOrderingEval/components/EvalCard';
+import { EvalCartMatchCard } from '@/features/admin/aiOrderingEval/components/EvalCartMatchCard';
 import { EvalUsageCard } from '@/features/admin/aiOrderingEval/components/EvalUsageCard';
 import {
   EVAL_STOP_REASON_LABELS,
@@ -257,6 +258,8 @@ export function AdminAiOrderingEvalRunDetailPage() {
           {run.error}
         </p>
       ) : null}
+
+      <EvalCartMatchCard rate={vm.cartMatchRate} />
 
       <EvalCard
         title={tDefault('admin.aiOrderingEval.runFacts', 'About this run')}
