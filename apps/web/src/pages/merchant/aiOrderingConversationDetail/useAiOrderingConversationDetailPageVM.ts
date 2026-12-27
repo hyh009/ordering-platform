@@ -60,7 +60,6 @@ export function useAiOrderingConversationDetailPageVM() {
   return {
     conversationId: detail?.id ?? conversationId ?? '',
     participantId: detail?.participantId ?? '',
-    summary: detail?.summary ?? null,
     turns,
     degradedTurnCount: turns.filter((turn) => turn.wasDegraded).length,
     isLoading,

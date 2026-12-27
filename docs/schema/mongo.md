@@ -336,8 +336,6 @@ classDiagram
     string storeId
     string cartId
     string participantId
-    string? summary
-    number? summarizedUpToTurnIndex
     AiOrderingTurnSnapshot[] turns
     Date createdAt
     Date updatedAt

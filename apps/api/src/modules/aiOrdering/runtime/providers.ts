@@ -98,7 +98,7 @@ export type AiOrderingProviderAdapter = {
    * written in zod and each provider says what its own parser needs.
    */
   toToolSchema(schema: unknown): Record<string, unknown>;
-  /** A plain-text model, with NO tools bound. Used to rebuild the summary. */
+  /** A plain-text model, with NO tools bound. */
   createTextModel(input: ModelInput): AiOrderingTextModel;
 };
 

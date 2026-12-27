@@ -109,7 +109,7 @@ export function readAiOrderingLastProposal(
   return readAiOrderingNumberedProposals(conversation).at(-1) ?? null;
 }
 
-/** How many settled proposals the model is shown. Older ones are in the summary. */
+/** How many settled proposals the model is shown. Older ones are left out. */
 const AI_ORDERING_MAX_EARLIER_PROPOSALS = 10;
 
 /**

@@ -710,7 +710,7 @@ export type AiOrderingModelOutputDto = {
 export type AiOrderingModelTraceDto = {
   /** The cart, the last proposal's outcome, and the guest's message, as sent. */
   currentTurn: string;
-  /** The earlier turns and summary, as sent. Absent on older stored turns. */
+  /** The earlier turns, as sent. Absent on older stored turns. */
   history?: string;
   /** Which prompt prelude opened this turn's prompt, when one was recorded. */
   preludeHash?: string;
@@ -799,7 +799,6 @@ export type AiOrderingConversationDetailDto = {
   storeId: string;
   cartId: string;
   participantId: string;
-  summary?: string;
   turns: AiOrderingReviewTurnDto[];
   /** Present only on the platform read. See `AiOrderingPromptPreludeDto`. */
   promptPreludes?: AiOrderingPromptPreludeDto[];

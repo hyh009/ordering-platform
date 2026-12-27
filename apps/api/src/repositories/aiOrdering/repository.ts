@@ -105,16 +105,6 @@ export type AiOrderingRepository = {
     /** Stored alongside when this turn's prompt opened with text not yet kept. */
     promptPrelude?: AiOrderingPromptPrelude,
   ): Promise<AiOrderingConversationEntity | null>;
-  /**
-   * Replaces the rolling summary and the index it covers up to.
-   *
-   * A replacement, not an append: the summary is always rebuilt from the original
-   * turns, so the previous value carries no information the new one lacks.
-   * Returns `null` when the conversation no longer exists.
-   */
-  updateSummary(
-    input: UpdateAiOrderingSummaryInput,
-  ): Promise<AiOrderingConversationEntity | null>;
   /** Newest first. The merchant list reads this; guests never do. */
   listByStore(
     input: ListAiOrderingConversationsInput,
@@ -188,12 +178,6 @@ export type SetAiOrderingProposalResultsInput = {
   appliedOperations?: AiOrderingOperation[];
   /** What the assistant said about the decision. Left out when it said nothing. */
   reply?: string;
-};
-
-export type UpdateAiOrderingSummaryInput = {
-  conversationId: string;
-  summary: string;
-  summarizedUpToTurnIndex: number;
 };
 
 export const aiOrderingRepository: AiOrderingRepository =

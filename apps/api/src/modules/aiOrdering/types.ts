@@ -51,10 +51,6 @@ export type AiOrderingVersionConfig = {
   status: AiOrderingVersionStatus;
   /** The system prompt for this version. Contains no store-specific text. */
   coreInstructions: string;
-  /** Instructions used when rebuilding the rolling summary. Frozen with the version. */
-  summaryInstructions: string;
-  /** Upper bound on a rebuilt summary, so the context it feeds stays bounded. */
-  maxSummaryCharacters: number;
   /**
    * Whether a store is allowed to skip guest confirmation on this version. A new
    * version starts `false`, so every store falls back to confirming until the
@@ -63,15 +59,6 @@ export type AiOrderingVersionConfig = {
   permitsAutomaticApplication: boolean;
   /** How many recent turns are sent to the model. Bounds context, not storage. */
   maxHistoryTurns: number;
-  /**
-   * How many turns must age out of the window before the summary is rebuilt.
-   *
-   * Batched rather than per-turn: rebuilding the moment a single turn falls out
-   * of the window would add a model call to nearly every request past the tenth.
-   * Versioned because it trades cost against how stale the summary may get, and
-   * that trade is part of what a version is.
-   */
-  summarizeAfterAgedOutTurns: number;
   maxOperationsPerProposal: number;
   maxReplyCharacters: number;
   /**
@@ -92,8 +79,8 @@ export type AiOrderingVersionConfig = {
   /** Budget for a single provider call. */
   timeoutMs: number;
   /**
-   * Hard ceiling on one whole turn, covering everything: both planning calls, a
-   * summary rebuild, and the database and menu reads in between.
+   * Hard ceiling on one whole turn, covering everything: both planning calls,
+   * and the database and menu reads in between.
    *
    * The per-call timeout alone does not bound a turn — anything that is not a
    * provider call is outside it. This is what guarantees the in-flight lock is
@@ -233,7 +220,6 @@ export type AiOrderingContextInput = {
   participantId: string;
   message: string;
   history: AiOrderingHistoryTurn[];
-  summary?: string;
   resolvedPrompt?: AiOrderingResolvedPrompt;
   /**
    * Every proposal made so far with how each of its changes ended, oldest

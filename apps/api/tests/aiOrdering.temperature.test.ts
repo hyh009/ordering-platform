@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AI_ORDERING_V1_2026_09_30 } from '../src/modules/aiOrdering/versions/index.js';
 
-import type { AiOrderingTextModel } from '../src/modules/aiOrdering/runtime/model.js';
-
 /**
  * The version's sampling temperature reaches every provider call.
  *
@@ -20,7 +18,6 @@ import type { AiOrderingTextModel } from '../src/modules/aiOrdering/runtime/mode
 describe('AI ordering temperature reaches the provider', () => {
   async function resolveWithRecordedTemperatures() {
     const chatCalls: (number | undefined)[] = [];
-    const textCalls: (number | undefined)[] = [];
 
     vi.resetModules();
     vi.doMock('@src/modules/aiOrdering/runtime/providers', () => ({
@@ -32,13 +29,6 @@ describe('AI ordering temperature reaches the provider', () => {
             chatCalls.push(input.temperature);
 
             return {};
-          },
-          createTextModel: (input: { temperature?: number }) => {
-            textCalls.push(input.temperature);
-
-            return {
-              invoke: () => Promise.resolve({ content: '' }),
-            } satisfies AiOrderingTextModel;
           },
           toToolSchema: (schema: unknown) => schema as Record<string, unknown>,
         },
@@ -56,7 +46,7 @@ describe('AI ordering temperature reaches the provider', () => {
       modelName: 'gemini-3.5-flash-lite',
     });
 
-    return { runtime, chatCalls, textCalls };
+    return { runtime, chatCalls };
   }
 
   it('passes the version temperature to the model that answers a turn', async () => {
@@ -65,37 +55,6 @@ describe('AI ordering temperature reaches the provider', () => {
     runtime?.createChatModel();
 
     expect(chatCalls).toEqual([AI_ORDERING_V1_2026_09_30.temperature]);
-
-    vi.doUnmock('@src/modules/aiOrdering/runtime/providers');
-    vi.resetModules();
-  });
-
-  it('passes it to the summary model too', async () => {
-    const { runtime, textCalls } = await resolveWithRecordedTemperatures();
-
-    runtime?.createSummaryCaller();
-
-    // The summary is fed into later turns, so a sampled one makes the whole
-    // conversation irreproducible rather than just the turn that wrote it.
-    expect(textCalls).toEqual([AI_ORDERING_V1_2026_09_30.temperature]);
-
-    vi.doUnmock('@src/modules/aiOrdering/runtime/providers');
-    vi.resetModules();
-  });
-
-  it('never leaves it to the provider default', async () => {
-    const { runtime, chatCalls, textCalls } =
-      await resolveWithRecordedTemperatures();
-
-    runtime?.createChatModel();
-    runtime?.createSummaryCaller();
-
-    // An omitted value means "whatever the vendor defaults to", which is the
-    // one thing this must never be: it is what made the suite and production
-    // disagree.
-    for (const recorded of [...chatCalls, ...textCalls]) {
-      expect(recorded).not.toBeUndefined();
-    }
 
     vi.doUnmock('@src/modules/aiOrdering/runtime/providers');
     vi.resetModules();

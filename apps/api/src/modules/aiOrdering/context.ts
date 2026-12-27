@@ -334,10 +334,6 @@ export function buildAiOrderingContext(
     'Under each proposal of yours is what the cart did with it. That line is what actually happened; where it disagrees with what you said at the time, it is right and your reply was not.',
   ];
 
-  if (input.summary) {
-    historyLines.push(`Earlier turns, summarised: ${input.summary}`);
-  }
-
   const historyTurnNumbers = new Set(
     input.history.map((turn) => turn.turnNumber),
   );

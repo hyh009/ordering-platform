@@ -29,10 +29,7 @@ export {
   buildAiOrderingContext,
   writeAiOrderingName,
 } from '@src/modules/aiOrdering/context';
-export {
-  planAiOrderingSummarization,
-  windowAiOrderingHistory,
-} from '@src/modules/aiOrdering/history';
+export { windowAiOrderingHistory } from '@src/modules/aiOrdering/history';
 export { buildAiOrderingPromptPrelude } from '@src/modules/aiOrdering/promptPrelude';
 export {
   buildAiOrderingSupersededResults,
@@ -40,7 +37,6 @@ export {
   readAiOrderingLastProposal,
   resolveAiOrderingPrompt,
 } from '@src/modules/aiOrdering/promptResolution';
-export { generateAiOrderingSummary } from '@src/modules/aiOrdering/summary';
 
 // ── Running a turn ────────────────────────────────────────────────────────────
 export { resolveAiOrderingRuntime } from '@src/modules/aiOrdering/runtime';

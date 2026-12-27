@@ -57,7 +57,6 @@ export function useAdminAiOrderingConversationDetailPageVM() {
     storeId: storeId ?? '',
     conversationId: detail?.id ?? conversationId ?? '',
     participantId: detail?.participantId ?? '',
-    summary: detail?.summary ?? null,
     /**
      * The unchanging opening of the prompt, once per distinct text.
      *

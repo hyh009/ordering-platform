@@ -42,7 +42,7 @@ guest message
   |                      read the last proposal's RECORDED outcome
   |                      (looked up in THIS guest's own conversation only)
   v
-[ history.ts ]           window recent turns + carry rolling summary
+[ history.ts ]           window recent turns
   |
   v
 [ context.ts ]           assemble blocks, most static first  (see below)
@@ -741,7 +741,6 @@ participant has their own private conversation.
 ```txt
   AiOrderingConversationEntity
     id, organizationId, storeId, cartId, participantId
-    summary?, summarizedUpToTurnIndex?
     turns[]  ->  message,
                  versionId + versionFingerprint, provider, modelName,
                  modelOutput (raw, kept even when rejected),
@@ -823,8 +822,7 @@ Backend module (`apps/api/src/modules/aiOrdering/`):
 - `shortCodes.ts` — the short codes the model reads and writes in place of ids
 - `operationLabel.ts` — the per-operation label, derived from the operation
 - `confirmation.ts` — version AND store resolution
-- `history.ts` — window and summarisation planning
-- `summary.ts` — rebuilds the rolling summary from the original turns
+- `history.ts` — the history window
 - `rateLimit.ts` — the limiter interface, plus an in-process implementation used
   by unit tests
 - `rateLimit.redis.ts` — the implementation the service actually uses
@@ -836,7 +834,7 @@ Backend module (`apps/api/src/modules/aiOrdering/`):
   validation, trace records, and applying each call's timeout signal
 - `runtime/types.ts` — input and run-record types shared by runtime components
 - `runtime/checkpointer.ts` — the paused-run store and its TTL
-- `runtime/model.ts` — the provider-agnostic summary caller and per-call
+- `runtime/model.ts` — the provider-agnostic plain-text model type and per-call
   timeout clamp
 - `runtime/gemini.ts` — constructing the Gemini chat model, and nothing else
 - `runtime/geminiSchema.ts` — rewriting tool argument schemas into Gemini's
@@ -916,10 +914,6 @@ Known follow-ups, tracked in `openspec/changes/archive/2026-10-04-add-ai-orderin
   logged instead, which means the worst failures are absent from the evaluation
   corpus. Fixing that means making `response` optional and adding a failure
   field.
-- The summary rebuild is awaited inside the request, so the turn that triggers it
-  pays one extra model call — roughly one turn in `summarizeAfterAgedOutTurns`
-  once a conversation is past the window. Move it off the request path only if
-  that latency shows up in practice.
 - Blank env values count as unset (`GEMINI_API_KEY=` means no key), and the test
   suite pins every AI variable blank so a developer's own configuration cannot
   leak into a test run.

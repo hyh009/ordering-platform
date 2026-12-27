@@ -29,8 +29,8 @@ function createChat(input: {
  * A plain-text Gemini model, with NO tools bound.
  *
  * Leaving the tools off is a capability restriction, not a typing detail: a model
- * that can call `propose_cart_operations` while it is supposed to be writing a
- * summary will eventually do it.
+ * that can call `propose_cart_operations` while it is supposed to be writing
+ * plain text will eventually do it.
  */
 export function createGeminiTextModel(input: {
   apiKey: string;

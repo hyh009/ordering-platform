@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { AI_ORDERING_MAX_TURNS_PER_CONVERSATION } from '../src/models/aiOrdering/model.js';
-import {
-  planAiOrderingSummarization,
-  windowAiOrderingHistory,
-} from '../src/modules/aiOrdering/history.js';
+import { windowAiOrderingHistory } from '../src/modules/aiOrdering/history.js';
 import {
   resolveAiOrderingPrompt,
   readAiOrderingLastProposalOutcome,
@@ -41,7 +38,6 @@ function turn(
 
 function conversation(
   turns: AiOrderingTurnSnapshot[],
-  overrides: Partial<AiOrderingConversationEntity> = {},
 ): AiOrderingConversationEntity {
   return {
     id: 'ai-conversation-1',
@@ -52,7 +48,6 @@ function conversation(
     turns,
     createdAt: NOW,
     updatedAt: NOW,
-    ...overrides,
   };
 }
 
@@ -111,74 +106,6 @@ describe('AI ordering history window', () => {
     // the turn that made each change, so a turn's number has to survive older
     // turns ageing out of the window.
     expect(windowed.history.map((entry) => entry.turnNumber)).toEqual([3, 4]);
-  });
-
-  it('carries the rolling summary alongside the window', () => {
-    const windowed = windowAiOrderingHistory(
-      conversation([turn(1)], { summary: '客人點了兩杯飲料。' }),
-      10,
-    );
-
-    expect(windowed.summary).toBe('客人點了兩杯飲料。');
-  });
-
-  describe('summarisation plan', () => {
-    const config = { maxHistoryTurns: 10, summarizeAfterAgedOutTurns: 5 };
-
-    it('plans nothing while everything still fits in the window', () => {
-      const turns = Array.from({ length: 5 }, (_, index) => turn(index + 1));
-
-      expect(
-        planAiOrderingSummarization(conversation(turns), config),
-      ).toBeNull();
-    });
-
-    it('waits for a batch rather than rebuilding on every turn past the window', () => {
-      // 11 turns: one has aged out, which is not yet worth a model call.
-      const turns = Array.from({ length: 11 }, (_, index) => turn(index + 1));
-
-      expect(
-        planAiOrderingSummarization(conversation(turns), config),
-      ).toBeNull();
-    });
-
-    it('plans a rebuild once a full batch has aged out', () => {
-      const turns = Array.from({ length: 15 }, (_, index) => turn(index + 1));
-
-      const plan = planAiOrderingSummarization(conversation(turns), config);
-
-      expect(plan?.coversUpToTurnIndex).toBe(5);
-    });
-
-    it('always hands back the ORIGINAL turns, starting at index 0', () => {
-      const turns = Array.from({ length: 20 }, (_, index) => turn(index + 1));
-
-      const plan = planAiOrderingSummarization(
-        conversation(turns, {
-          summarizedUpToTurnIndex: 5,
-          summary: 'an earlier summary that must not be the input',
-        }),
-        config,
-      );
-
-      // Rebuilding from source is what stops successive summaries compounding
-      // their losses. The caller is never handed the previous summary, so
-      // summarising a summary is not something it can express.
-      expect(plan?.turns[0]?.message).toBe('訊息 1');
-      expect(plan?.turns).toHaveLength(10);
-      expect(JSON.stringify(plan)).not.toContain('must not be the input');
-    });
-
-    it('does not re-plan until another batch has aged out', () => {
-      const turns = Array.from({ length: 15 }, (_, index) => turn(index + 1));
-
-      expect(
-        planAiOrderingSummarization(
-          conversation(turns, { summarizedUpToTurnIndex: 5 }),
-          config,
-        ),
-      ).toBeNull();
-    });
   });
 });
 

@@ -19,7 +19,6 @@ import type {
   FindAiOrderingConversationInput,
   ListAiOrderingConversationsInput,
   ListAiOrderingUnansweredInput,
-  UpdateAiOrderingSummaryInput,
 } from '@src/repositories/aiOrdering/repository';
 
 const aiOrderingConversationEntityKeys = [
@@ -28,8 +27,6 @@ const aiOrderingConversationEntityKeys = [
   'storeId',
   'cartId',
   'participantId',
-  'summary',
-  'summarizedUpToTurnIndex',
   'turns',
   'promptPreludes',
   'createdAt',
@@ -231,22 +228,6 @@ export const aiOrderingMongoRepository = {
     return rows[0]?.total ?? 0;
   },
 
-  async updateSummary(input: UpdateAiOrderingSummaryInput) {
-    const doc = await AiOrderingConversationMongoModel.findOneAndUpdate(
-      { id: input.conversationId },
-      {
-        $set: {
-          summary: input.summary,
-          summarizedUpToTurnIndex: input.summarizedUpToTurnIndex,
-        },
-      },
-      { new: true },
-    )
-      .lean<AiOrderingConversationEntity>()
-      .exec();
-
-    return doc ? toAiOrderingConversationEntity(doc) : null;
-  },
   async findProposal(input: FindAiOrderingProposalInput) {
     const doc = await AiOrderingConversationMongoModel.findOne(
       {

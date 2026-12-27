@@ -10,10 +10,7 @@
  * Adding a provider should mean one new file and one line in `index.ts`.
  */
 
-import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-
 import type { BaseMessage } from '@langchain/core/messages';
-import type { AiOrderingSummaryCaller } from '@src/modules/aiOrdering/summary';
 import type { AiOrderingVersionConfig } from '@src/modules/aiOrdering/types';
 
 /**
@@ -38,9 +35,6 @@ export function nextAiOrderingCallTimeoutMs(
 
 /**
  * A plain-text call, for work that is not one of the four response types.
- *
- * Summarisation gets its own model rather than reusing the assistant's: that one
- * has the tools bound, and a summary is not one of the things those tools say.
  */
 export type AiOrderingTextModel = {
   invoke(
@@ -56,8 +50,8 @@ export type AiOrderingTextModel = {
 /**
  * LangChain content, flattened to a string.
  *
- * Exported for the user simulator, which reads its guest model's replies the
- * same way the summary caller below reads a summary.
+ * Exported for the user simulator, which reads its guest model's replies with
+ * it.
  */
 export function extractText(content: unknown): string {
   if (typeof content === 'string') {
@@ -78,23 +72,4 @@ export function extractText(content: unknown): string {
   }
 
   return '';
-}
-
-export function createAiOrderingSummaryCaller(input: {
-  model: AiOrderingTextModel;
-  config: AiOrderingVersionConfig;
-  deadlineAt?: number;
-}): AiOrderingSummaryCaller {
-  return async ({ instructions, transcript }) => {
-    const result = await input.model.invoke(
-      [new SystemMessage(instructions), new HumanMessage(transcript)],
-      {
-        signal: AbortSignal.timeout(
-          nextAiOrderingCallTimeoutMs(input.config, input.deadlineAt),
-        ),
-      },
-    );
-
-    return extractText(result.content);
-  };
 }

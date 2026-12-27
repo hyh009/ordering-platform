@@ -94,11 +94,8 @@ export function aiOrderingVersionFingerprint(
   // and a field that belongs in the hash should be added here on purpose.
   const material = JSON.stringify([
     config.coreInstructions,
-    config.summaryInstructions,
-    config.maxSummaryCharacters,
     config.permitsAutomaticApplication,
     config.maxHistoryTurns,
-    config.summarizeAfterAgedOutTurns,
     config.maxOperationsPerProposal,
     config.maxReplyCharacters,
     config.temperature,

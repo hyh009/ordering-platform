@@ -93,8 +93,6 @@ function harness(
     versionPermitsAutomaticApplication?: boolean;
     appendTurnImpl?: () => Promise<AiOrderingConversationEntity | null>;
     now?: () => number;
-    summaryText?: string;
-    summaryThrows?: boolean;
     maxTurnDurationMs?: number;
     hangModel?: boolean;
     /** Stands in for the guest accepting the proposal in the same instant. */
@@ -107,12 +105,10 @@ function harness(
   const appendedPreludes: (AiOrderingPromptPrelude | undefined)[] = [];
   const findByParticipantCalls: unknown[] = [];
   const created: unknown[] = [];
-  const summaryWrites: unknown[] = [];
   const proposalDecisions: {
     proposalId: string;
     decision: AiOrderingProposalDecision;
   }[] = [];
-  let summaryCalls = 0;
 
   const chatModel = fakeModel();
 
@@ -185,14 +181,6 @@ function harness(
         }
         appended.push(turn);
         appendedPreludes.push(promptPrelude);
-        // Existing turns plus the new one, so summarisation sees the real length.
-        return conversation([
-          ...(options.existingConversation?.turns ?? []),
-          ...appended,
-        ]);
-      }),
-      updateSummary: vi.fn(async (input) => {
-        summaryWrites.push(input);
         return conversation();
       }),
       recordProposalDecision: vi.fn(
@@ -253,15 +241,6 @@ function harness(
             createChatModel: () => activeModel,
             toToolSchema: (schema: unknown) =>
               toGeminiToolSchema(schema as never) as Record<string, unknown>,
-            createSummaryCaller: () => async () => {
-              summaryCalls += 1;
-
-              if (options.summaryThrows) {
-                throw new Error('summary provider is down');
-              }
-
-              return options.summaryText ?? '客人點了兩杯飲料。';
-            },
           },
     getCheckpointer: async () => new MemorySaver(),
     rateLimiter: createInMemoryAiOrderingRateLimiter({
@@ -278,7 +257,6 @@ function harness(
     appended,
     appendedPreludes,
     created,
-    summaryWrites,
     findByParticipantCalls,
     proposalDecisions,
     get modelCalls() {
@@ -289,9 +267,6 @@ function harness(
       return (chatModel.calls[0]?.messages ?? [])
         .map((message) => String(message.content))
         .join('\n');
-    },
-    get summaryCalls() {
-      return summaryCalls;
     },
   };
 }
@@ -684,76 +659,6 @@ describe('AiOrderingService', () => {
     });
   });
 
-  describe('rolling summary', () => {
-    function longConversation(turnCount: number) {
-      return conversation(
-        Array.from({ length: turnCount }, (_, index) => emptyTurn(index + 1)),
-      );
-    }
-
-    it('does not rebuild while the conversation still fits in the window', async () => {
-      const h = harness({ existingConversation: longConversation(5) });
-
-      await send(h);
-
-      expect(h.summaryCalls).toBe(0);
-      expect(h.summaryWrites).toHaveLength(0);
-    });
-
-    it('does not rebuild until a batch has aged out', async () => {
-      // 10 stored plus this turn is 11: one turn past the window, which is not
-      // yet worth a model call.
-      const h = harness({ existingConversation: longConversation(10) });
-
-      await send(h);
-
-      expect(h.summaryCalls).toBe(0);
-    });
-
-    it('rebuilds once a batch has aged out, covering the aged-out turns', async () => {
-      const h = harness({ existingConversation: longConversation(15) });
-
-      await send(h);
-
-      expect(h.summaryCalls).toBe(1);
-      expect(h.summaryWrites).toEqual([
-        {
-          conversationId: 'ai-conversation-1',
-          summary: '客人點了兩杯飲料。',
-          // 16 turns stored, 10 sent verbatim, so the first 6 are summarised.
-          summarizedUpToTurnIndex: 6,
-        },
-      ]);
-    });
-
-    it('still answers the guest when the summary rebuild fails', async () => {
-      const h = harness({
-        existingConversation: longConversation(15),
-        summaryThrows: true,
-      });
-
-      // Maintenance must not cost the guest their answer: the next batch rebuilds
-      // from the same original turns.
-      const result = await send(h);
-
-      expect(result.response.type).toBe('message');
-      expect(h.summaryWrites).toHaveLength(0);
-      expect(h.appended).toHaveLength(1);
-    });
-
-    it('skips the write when the model returns nothing usable', async () => {
-      const h = harness({
-        existingConversation: longConversation(15),
-        summaryText: '   ',
-      });
-
-      await send(h);
-
-      expect(h.summaryCalls).toBe(1);
-      expect(h.summaryWrites).toHaveLength(0);
-    });
-  });
-
   it('refuses a prompt id this conversation never issued', async () => {
     const h = harness({ existingConversation: conversation([emptyTurn(1)]) });
 
@@ -1133,7 +1038,6 @@ describe('AiOrderingService proposal decisions', () => {
           createChatModel: () => chatModel,
           toToolSchema: (schema: unknown) =>
             toGeminiToolSchema(schema as never) as Record<string, unknown>,
-          createSummaryCaller: () => async () => '',
         }) as never,
       getCheckpointer: async () => new MemorySaver(),
       rateLimiter: createInMemoryAiOrderingRateLimiter({
@@ -1358,7 +1262,6 @@ describe('AiOrderingService: what the guest applied', () => {
           createChatModel: () => chatModel,
           toToolSchema: (schema: unknown) =>
             toGeminiToolSchema(schema as never) as Record<string, unknown>,
-          createSummaryCaller: () => async () => '',
         }) as never,
       // One saver for both calls, which is what makes the proposal resumable.
       getCheckpointer: async () => checkpointer,

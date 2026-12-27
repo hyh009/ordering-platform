@@ -19,10 +19,8 @@ import {
   createAiOrderingAgent,
   createAiOrderingDebugTrace,
   createRedisAiOrderingRateLimiter,
-  generateAiOrderingSummary,
   getAiOrderingCheckpointer,
   mapAiOrderingProviderFailure,
-  planAiOrderingSummarization,
   readAiOrderingEarlierProposals,
   readAiOrderingLastProposal,
   resolveAiOrderingConfirmationRequired,
@@ -102,7 +100,6 @@ export type AiOrderingServiceDeps = {
     | 'findByParticipant'
     | 'create'
     | 'appendTurn'
-    | 'updateSummary'
     | 'recordProposalDecision'
     | 'setProposalResults'
   >;
@@ -832,9 +829,6 @@ export class AiOrderingService {
       participantId: claims.participantId,
       message: request.message,
       history: historyWindow.history,
-      ...(historyWindow.summary !== undefined
-        ? { summary: historyWindow.summary }
-        : {}),
       ...(prompt.resolvedPrompt !== undefined
         ? { resolvedPrompt: prompt.resolvedPrompt }
         : {}),
@@ -937,7 +931,7 @@ export class AiOrderingService {
       preludeHash: prelude.hash,
     });
 
-    const stored = await this.persistTurn(
+    await this.persistTurn(
       store,
       lookup,
       conversation,
@@ -950,8 +944,6 @@ export class AiOrderingService {
         ? undefined
         : prelude,
     );
-
-    await this.maybeRebuildSummary(runtime, stored, deadlineAt);
 
     return {
       versionId: runtime.config.versionId,
@@ -1073,7 +1065,7 @@ export class AiOrderingService {
     existing: AiOrderingConversationEntity | null,
     turn: AiOrderingTurnSnapshot,
     promptPrelude?: AiOrderingPromptPrelude,
-  ): Promise<AiOrderingConversationEntity | null> {
+  ): Promise<void> {
     try {
       const conversation =
         existing ??
@@ -1082,7 +1074,7 @@ export class AiOrderingService {
           ...lookup,
         }));
 
-      return await this.deps.conversations.appendTurn(
+      await this.deps.conversations.appendTurn(
         conversation.id,
         turn,
         promptPrelude,
@@ -1096,60 +1088,6 @@ export class AiOrderingService {
       throw new InternalServerError(
         'The ordering assistant could not save that message.',
         ERROR_CODES.AI_ORDERING_UNAVAILABLE,
-      );
-    }
-  }
-
-  /**
-   * Rebuilds the rolling summary when a batch of turns has aged out of the
-   * model's window.
-   *
-   * Runs after the turn is stored and is **non-fatal**: the guest already has
-   * their answer, and because the rebuild always reads the original turns, the
-   * next batch recovers from exactly the same source. Failing the request over a
-   * maintenance step would trade a working answer for nothing.
-   *
-   * It is awaited rather than left dangling, which keeps it deterministic and
-   * testable at the cost of adding one model call to the turn that triggers it —
-   * roughly one turn in `summarizeAfterAgedOutTurns` once a conversation is past
-   * the window. Moving it off the request path is worthwhile only if that
-   * latency shows up in practice.
-   */
-  private async maybeRebuildSummary(
-    runtime: AiOrderingRuntime,
-    conversation: AiOrderingConversationEntity | null,
-    deadlineAt: number,
-  ): Promise<void> {
-    if (!conversation) {
-      return;
-    }
-
-    const plan = planAiOrderingSummarization(conversation, runtime.config);
-
-    if (!plan) {
-      return;
-    }
-
-    try {
-      const result = await generateAiOrderingSummary({
-        plan,
-        config: runtime.config,
-        callSummaryModel: runtime.createSummaryCaller(deadlineAt),
-      });
-
-      if (!result) {
-        return;
-      }
-
-      await this.deps.conversations.updateSummary({
-        conversationId: conversation.id,
-        summary: result.summary,
-        summarizedUpToTurnIndex: result.coversUpToTurnIndex,
-      });
-    } catch (error) {
-      logger.warn(
-        { err: error, conversationId: conversation.id },
-        'Failed to rebuild the AI ordering conversation summary',
       );
     }
   }
