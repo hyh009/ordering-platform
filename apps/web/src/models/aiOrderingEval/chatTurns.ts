@@ -28,6 +28,10 @@ export type EvalChatItem =
   /** The guest answered a card, and the run stopped before it took effect. */
   | { kind: 'decision_incomplete'; decision: Decision['decision'] }
   | { kind: 'leave' }
+  | { kind: 'submit' }
+  /** Written beside an ending marker, so never sent to the assistant. */
+  | { kind: 'unsent'; text: string }
+  /** Only in conversations stored before guests ended at once. */
   | { kind: 'guard'; detail: string }
   /** A guest reply that could not be used, in a turn with no usable one. */
   | { kind: 'unusable'; text: string; reason: string };
@@ -37,7 +41,7 @@ export type EvalChatTurn = {
   items: EvalChatItem[];
   /** `null` when the run stopped in the turn and no cart was recorded. */
   cartAfter: EvalCartLineView[] | null;
-  /** Unusable guest replies before the one that was used. */
+  /** Guest replies asked again before the one that was used. */
   retries: number;
 };
 
@@ -76,6 +80,7 @@ export function toEvalChatTurns(
     let reply:
       | Extract<EvalTurn['events'][number], { type: 'simulator' }>['reply']
       | undefined;
+    let attempts = 0;
     let sent = false;
     const guards: EvalChatItem[] = [];
 
@@ -83,6 +88,7 @@ export function toEvalChatTurns(
       switch (event.type) {
         case 'simulator':
           reply = event.reply;
+          attempts = event.attempts;
           break;
         case 'decision':
           items.push({
@@ -148,13 +154,19 @@ export function toEvalChatTurns(
       items.push({ kind: 'decision_incomplete', decision: chosen });
     }
 
-    // Accepting sends no message, so text written beside it was never seen.
-    if (!sent && reply?.message && !reply.card?.decisions.includes('accept')) {
-      items.push({ kind: 'guest', text: reply.message, answered: false });
+    if (!sent && reply?.message) {
+      // `submits` marks a record whose ending sent nothing. In an older one the
+      // text was sent and the run stopped before the answer.
+      if (reply.leaves && reply.submits !== undefined) {
+        items.push({ kind: 'unsent', text: reply.message });
+      } else if (!reply.card?.decisions.includes('accept')) {
+        // Accepting sends no message, so text written beside it was never seen.
+        items.push({ kind: 'guest', text: reply.message, answered: false });
+      }
     }
 
     if (reply?.leaves) {
-      items.push({ kind: 'leave' });
+      items.push({ kind: reply.submits ? 'submit' : 'leave' });
     }
 
     const invalid = invalidOutputs.filter(
@@ -170,7 +182,9 @@ export function toEvalChatTurns(
         ...guards,
       ],
       cartAfter: toEvalCartLineViews(turn.cartAfter, names),
-      retries: replied ? invalid.length : 0,
+      // A reply that ended on a refused card is listed as invalid at its own
+      // attempt, and was not asked again.
+      retries: invalid.filter((output) => output.attempt < attempts).length,
     };
   });
 
