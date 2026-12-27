@@ -29,7 +29,6 @@ export type MemoryAiOrderingRepository = Pick<
   | 'findByParticipant'
   | 'create'
   | 'appendTurn'
-  | 'updateSummary'
   | 'listByStore'
   | 'countByStore'
   | 'findById'
@@ -110,20 +109,6 @@ export function createMemoryAiOrderingRepository(input: {
       }
 
       conversation.updatedAt = input.now();
-      return copy(conversation);
-    },
-
-    async updateSummary(update) {
-      const conversation = conversations.find(
-        (c) => c.id === update.conversationId,
-      );
-
-      if (!conversation) {
-        return null;
-      }
-
-      conversation.summary = update.summary;
-      conversation.summarizedUpToTurnIndex = update.summarizedUpToTurnIndex;
       return copy(conversation);
     },
 

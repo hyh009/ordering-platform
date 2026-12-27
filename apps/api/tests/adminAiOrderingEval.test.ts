@@ -288,7 +288,6 @@ function fakeRuntime(results: AIMessage[]): AiOrderingRuntime {
     createChatModel: () => chatModel,
     toToolSchema: (schema: unknown) =>
       toGeminiToolSchema(schema as never) as Record<string, unknown>,
-    createSummaryCaller: () => async () => '摘要',
   };
 }
 

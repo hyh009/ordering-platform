@@ -402,10 +402,6 @@ export function toAiOrderingConversationDetailDto(
     updatedAt: conversation.updatedAt.toISOString(),
   };
 
-  if (conversation.summary !== undefined) {
-    dto.summary = conversation.summary;
-  }
-
   if (options.includePromptPreludes) {
     const preludes = toAiOrderingPromptPreludeDtos(conversation.promptPreludes);
 

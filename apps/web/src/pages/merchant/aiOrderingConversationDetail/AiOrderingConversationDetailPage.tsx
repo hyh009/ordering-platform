@@ -60,12 +60,6 @@ export function AiOrderingConversationDetailPage() {
         </p>
       </div>
 
-      {vm.summary ? (
-        <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
-          {vm.summary}
-        </p>
-      ) : null}
-
       <AiOrderingConversationTurnList turns={vm.turns} />
     </section>
   );

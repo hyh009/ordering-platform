@@ -1,5 +1,4 @@
 import { env } from '@src/config/env';
-import { createAiOrderingSummaryCaller } from '@src/modules/aiOrdering/runtime/model';
 import {
   readAiOrderingProviderConnection,
   resolveAiOrderingProvider,
@@ -8,7 +7,6 @@ import { resolveAiOrderingVersion } from '@src/modules/aiOrdering/versions';
 import { logger } from '@src/utils/logger';
 
 import type { AiOrderingProviderId } from '@src/modules/aiOrdering/runtime/providers';
-import type { AiOrderingSummaryCaller } from '@src/modules/aiOrdering/summary';
 import type { AiOrderingVersionConfig } from '@src/modules/aiOrdering/types';
 
 export type AiOrderingRuntime = {
@@ -19,13 +17,6 @@ export type AiOrderingRuntime = {
   /** The chat model the agent run drives, and its tool-schema dialect. */
   createChatModel(): unknown;
   toToolSchema(schema: unknown): Record<string, unknown>;
-  /**
-   * Plain-text call used to rebuild the rolling summary.
-   *
-   * `deadlineAt` is the turn's overall deadline, so a summary rebuild cannot run
-   * past it on its own per-call budget.
-   */
-  createSummaryCaller(deadlineAt?: number): AiOrderingSummaryCaller;
 };
 
 export type AiOrderingRuntimeSettings = {
@@ -124,20 +115,6 @@ export function resolveAiOrderingRuntime(
         temperature: config.temperature,
       }),
     toToolSchema: (schema) => provider.adapter.toToolSchema(schema),
-    createSummaryCaller: (deadlineAt?: number) =>
-      createAiOrderingSummaryCaller({
-        model: provider.adapter.createTextModel({
-          apiKey,
-          baseUrl,
-          region,
-          model: settings.modelName,
-          // The summary feeds later turns, so a sampled one makes the whole
-          // conversation irreproducible, not just the turn that wrote it.
-          temperature: config.temperature,
-        }),
-        config,
-        ...(deadlineAt !== undefined ? { deadlineAt } : {}),
-      }),
   };
 }
 

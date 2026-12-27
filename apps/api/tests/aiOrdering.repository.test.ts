@@ -236,8 +236,6 @@ describe('aiOrderingMongoRepository', () => {
           'organizationId',
           'participantId',
           'storeId',
-          'summarizedUpToTurnIndex',
-          'summary',
           'promptPreludes',
           'turns',
           'updatedAt',

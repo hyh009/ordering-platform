@@ -68,12 +68,6 @@ export function AdminAiOrderingConversationDetailPage() {
         </p>
       </div>
 
-      {vm.summary ? (
-        <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
-          {vm.summary}
-        </p>
-      ) : null}
-
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">
           {tDefault(

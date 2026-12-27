@@ -14,7 +14,7 @@ import type {
  * 20 turns.
  *
  * Separate from how many turns are SENT to the model, which the version config
- * caps and the rolling summary absorbs. Do not unify the two.
+ * caps. Do not unify the two.
  */
 export const AI_ORDERING_MAX_TURNS_PER_CONVERSATION = 50;
 
@@ -33,7 +33,7 @@ export type AiOrderingModelCallRecord = {
 export type AiOrderingModelTrace = {
   /** The `current_turn` block as sent: cart, last proposal's outcome, message. */
   currentTurn: string;
-  /** The `history` block as sent: the summary and the earlier turns in window. */
+  /** The `history` block as sent: the earlier turns in window. */
   history?: string;
   /** Which of the conversation's `promptPreludes` opened this turn's prompt. */
   preludeHash?: string;
@@ -275,10 +275,6 @@ export type AiOrderingConversationEntity = {
   storeId: string;
   cartId: string;
   participantId: string;
-  /** Rolling summary of turns before `summarizedUpToTurnIndex`, for model context only. */
-  summary?: string;
-  /** Exclusive index into `turns`: everything before it is covered by `summary`. */
-  summarizedUpToTurnIndex?: number;
   turns: AiOrderingTurnSnapshot[];
   /** See `AiOrderingPromptPrelude`. Absent on conversations stored before it. */
   promptPreludes?: AiOrderingPromptPrelude[];

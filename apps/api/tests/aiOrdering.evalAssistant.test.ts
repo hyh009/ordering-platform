@@ -68,7 +68,6 @@ function runtime(results: (AIMessage | Error)[]) {
     createChatModel: () => chatModel,
     toToolSchema: (schema: unknown) =>
       toGeminiToolSchema(schema as never) as Record<string, unknown>,
-    createSummaryCaller: () => async () => '摘要',
   };
 
   return { runtime: value, chatModel };

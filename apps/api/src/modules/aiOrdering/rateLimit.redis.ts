@@ -11,9 +11,9 @@ export type RedisAiOrderingRateLimiterOptions = {
    *
    * Only a crash recovery path: `release` runs in a `finally`, so the lock is
    * normally freed immediately. It has to outlast the slowest possible turn — two
-   * model calls plus a summary rebuild — or a slow turn would free its own lock
-   * and let a second request in. Too long and a crashed process locks that guest
-   * out for the remainder.
+   * model calls — or a slow turn would free its own lock and let a second
+   * request in. Too long and a crashed process locks that guest out for the
+   * remainder.
    */
   lockTtlMs: number;
   /**

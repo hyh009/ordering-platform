@@ -136,8 +136,6 @@ const aiOrderingConversationSchema = new Schema<AiOrderingConversationEntity>(
     storeId: { type: String, required: true, trim: true },
     cartId: { type: String, required: true, trim: true },
     participantId: { type: String, required: true, trim: true },
-    summary: { type: String, trim: true },
-    summarizedUpToTurnIndex: { type: Number, min: 0 },
     turns: {
       type: [turnSnapshotSchema],
       required: true,

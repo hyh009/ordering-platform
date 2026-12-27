@@ -287,29 +287,6 @@ describe('AI ordering context assembly', () => {
 
       expect(history).toContain('No earlier turns.');
     });
-
-    it('includes the rolling summary ahead of the recent turns', () => {
-      const history = blockText(
-        buildAiOrderingContext(
-          contextInput({
-            summary: 'The guest ordered drinks for two people.',
-            history: [
-              {
-                turnNumber: 1,
-                message: '有什麼推薦',
-                reply: '珍珠奶茶很受歡迎。',
-                responseType: 'message',
-              },
-            ],
-          }),
-        ),
-        'history',
-      );
-
-      expect(history.indexOf('summarised')).toBeLessThan(
-        history.indexOf('有什麼推薦'),
-      );
-    });
   });
 
   describe('the proposal log', () => {
@@ -937,7 +914,7 @@ describe('AI ordering context assembly', () => {
 
     // Numbered from the conversation and not from the window, so a turn keeps
     // the number the proposal log refers to it by even once older turns have
-    // aged out into the summary.
+    // aged out of the window.
     expect(history).toContain('[Turn 4] Guest: 有什麼喝的嗎');
     expect(history).toContain('[Turn 5] You (proposal): 為您加入無糖紅茶。');
   });
