@@ -559,6 +559,23 @@ describe('admin AI ordering eval API', () => {
     );
     // The menu is the run's, stored once there; the guest was never sent it.
     expect(JSON.stringify(record.simulatorTrace)).not.toContain('prod-rice');
+
+    // The fake models report no usage: every call is counted as such, and the
+    // cost is unknown rather than zero.
+    expect(record.usage).toEqual(summary.usage);
+    expect(record.usage.simulator).toEqual({
+      calls: 3,
+      callsWithoutUsage: 3,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: null,
+    });
+    expect(record.usage.assistant.calls).toBeGreaterThan(0);
+    expect(detail.body.data.run.usage).toMatchObject({
+      simulator: { calls: 3, costUsd: null },
+      conversationsWithoutUsage: 0,
+    });
+    expect(listed.body.data.runs[0]).not.toHaveProperty('usage');
   });
 
   it('keeps what a failed conversation collected, and still stores the preludes', async () => {

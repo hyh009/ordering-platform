@@ -14,7 +14,9 @@ import type {
   SimulatorStopReason,
   SimulatorTraceMessage,
   SimulatorTurnRecord,
+  SimulatorUsage,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
+import type { AiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 
 /**
  * One batch of simulated conversations against one store.
@@ -73,6 +75,7 @@ export type AiOrderingEvalTraceRun = {
     messages: AiOrderingEvalTraceMessage[];
     output?: AiOrderingEvalTraceMessage;
     error?: string;
+    usage?: AiOrderingTokenUsage;
   }[];
 };
 
@@ -94,6 +97,7 @@ export type AiOrderingEvalGuestTurnTrace = {
     messages: AiOrderingEvalGuestTraceMessage[];
     output?: AiOrderingEvalGuestTraceMessage;
     error?: string;
+    usage?: AiOrderingTokenUsage;
   }[];
 };
 
@@ -119,6 +123,8 @@ export type AiOrderingEvalConversationEntity = {
   stopReason?: SimulatorStopReason;
   stopDetail?: string;
   finalOwnCart: SimulatorCartLine[];
+  /** Token totals. Absent until the end, and on conversations stored earlier. */
+  usage?: SimulatorUsage;
   /** Prompts and tool calls. Kept apart from the turns: super admin only. */
   trace?: AiOrderingEvalTraceRun[];
   /**
@@ -168,6 +174,7 @@ export function compactAiOrderingEvalGuestTrace(
       messages: call.messages.map(compact),
       ...(call.output ? { output: compact(call.output) } : {}),
       ...(call.error !== undefined ? { error: call.error } : {}),
+      ...(call.usage ? { usage: { ...call.usage } } : {}),
     })),
   }));
 }
@@ -229,6 +236,7 @@ export function compactAiOrderingEvalTrace(
         messages: call.messages.map(compact),
         ...(call.output ? { output: { ...call.output } } : {}),
         ...(call.error !== undefined ? { error: call.error } : {}),
+        ...(call.usage ? { usage: { ...call.usage } } : {}),
       };
     }),
   }));

@@ -22,7 +22,10 @@ import type {
 // and the assistant port replays canned responses over an in-memory cart.
 // ---------------------------------------------------------------------------
 
-export type SimReply = string | { hang: true };
+export type SimReply =
+  | string
+  | { hang: true }
+  | { content: string; usage: { inputTokens: number; outputTokens: number } };
 
 /** A guest model answering each call from `replies`, recording what it saw. */
 export function scriptedGuest(replies: SimReply[]) {
@@ -36,6 +39,10 @@ export function scriptedGuest(replies: SimReply[]) {
       );
       const reply = replies[Math.min(index, replies.length - 1)];
       index += 1;
+
+      if (typeof reply === 'object' && 'content' in reply) {
+        return reply;
+      }
 
       if (typeof reply === 'object') {
         return new Promise((_, reject) => {

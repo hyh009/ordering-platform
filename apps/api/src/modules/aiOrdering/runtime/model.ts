@@ -11,6 +11,7 @@
  */
 
 import type { BaseMessage } from '@langchain/core/messages';
+import type { AiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 import type { AiOrderingVersionConfig } from '@src/modules/aiOrdering/types';
 
 /**
@@ -44,7 +45,8 @@ export type AiOrderingTextModel = {
      * OpenAI-compatible routes send it, and a provider may still vary.
      */
     options?: { signal?: AbortSignal; seed?: number },
-  ): Promise<{ content: unknown }>;
+    /** `usage` is absent when the provider reported none. */
+  ): Promise<{ content: unknown; usage?: AiOrderingTokenUsage }>;
 };
 
 /**

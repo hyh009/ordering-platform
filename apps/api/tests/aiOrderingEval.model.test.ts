@@ -64,6 +64,28 @@ describe('compactAiOrderingEvalTrace', () => {
   });
 });
 
+describe('stored per-call usage', () => {
+  const usage = { inputTokens: 12, outputTokens: 3 };
+
+  it('is kept on an assistant call', () => {
+    const [run] = traceOf('一碗白飯');
+    const withUsage = [{ ...run!, calls: [{ ...run!.calls[0]!, usage }] }];
+
+    const result = compactAiOrderingEvalTrace(withUsage, [prelude]);
+
+    expect(result.trace[0]?.calls[0]?.usage).toEqual(usage);
+  });
+
+  it('is kept on a guest call', () => {
+    const stored = compactAiOrderingEvalGuestTrace(
+      [{ turnNumber: 1, calls: [{ callNumber: 1, messages: [], usage }] }],
+      'brief',
+    );
+
+    expect(stored[0]?.calls[0]?.usage).toEqual(usage);
+  });
+});
+
 describe('compactAiOrderingEvalGuestTrace', () => {
   const guestTrace = (brief: string): SimulatorGuestTurnTrace[] =>
     [1, 2].map((turnNumber) => ({

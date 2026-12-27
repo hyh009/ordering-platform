@@ -31,6 +31,15 @@ export type EvalStopReason = AiOrderingEvalStopReason;
 export type EvalCartGrade = AiOrderingEvalCartGrade;
 export type EvalGoal = AiOrderingEvalGoal;
 export type EvalTurn = AiOrderingEvalTurnDto;
+export type EvalUsage = NonNullable<
+  AiOrderingEvalConversationSummaryDto['usage']
+>;
+export type EvalSideUsage = EvalUsage['simulator'];
+export type EvalCallUsage = NonNullable<
+  NonNullable<
+    AiOrderingEvalConversationDetailDto['trace']
+  >[number]['calls'][number]['usage']
+>;
 export type EvalAssistantResponse = AiOrderingResponse;
 export type EvalMenu = PublicMenuDto;
 export type EvalLocale = SupportedLocale;

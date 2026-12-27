@@ -14,6 +14,7 @@
  */
 
 import { ChatOpenAI } from '@langchain/openai';
+import { readAiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 import { z } from 'zod';
 
 import type { AiOrderingTextModel } from '@src/modules/aiOrdering/runtime/model';
@@ -59,8 +60,9 @@ export function createOpenAiCompatibleTextModel(
   return {
     async invoke(messages, options) {
       const result = await chat.invoke(messages, options);
+      const usage = readAiOrderingTokenUsage(result);
 
-      return { content: result.content };
+      return { content: result.content, ...(usage ? { usage } : {}) };
     },
   };
 }

@@ -13,6 +13,7 @@ import type {
   SupportedLocale,
 } from '@repo/shared';
 import type { AiOrderingTextModel } from '@src/modules/aiOrdering/runtime/model';
+import type { AiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 
 /** One cart line as the guest's own cart should hold it. */
 export type SimulatorExpectedLine = {
@@ -110,6 +111,23 @@ export type SimulatorModelCall = {
   output?: SimulatorTraceMessage;
   /** The provider error, when the call failed. */
   error?: string;
+  /** Absent when the call reported none, a failed one included. */
+  usage?: AiOrderingTokenUsage;
+};
+
+/** One side's tokens over a conversation. */
+export type SimulatorUsageTotals = {
+  calls: number;
+  /** Calls not in the token counts, because they reported no usage. */
+  callsWithoutUsage: number;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+export type SimulatorUsage = {
+  simulator: SimulatorUsageTotals;
+  /** Absent when the port records no model calls. */
+  assistant?: SimulatorUsageTotals;
 };
 
 /**
@@ -138,6 +156,8 @@ export type SimulatorGuestCall = {
   output?: SimulatorTraceMessage;
   /** The provider error, when the call failed. */
   error?: string;
+  /** Absent when the call reported none, a failed one included. */
+  usage?: AiOrderingTokenUsage;
 };
 
 /** The guest model's calls in one turn. Super admin only, like the assistant's. */
@@ -309,6 +329,8 @@ export type SimulatorConversationRecord = {
   stopReason: SimulatorStopReason;
   stopDetail?: string;
   finalOwnCart: SimulatorCartLine[];
+  /** Tokens per side; money is worked out from these when they are read. */
+  usage: SimulatorUsage;
   /** Present when the port records model calls. Super admin only. */
   trace?: SimulatorAssistantRunTrace[];
   /**

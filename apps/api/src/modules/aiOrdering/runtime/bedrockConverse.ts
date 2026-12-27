@@ -10,6 +10,7 @@
 
 import { ChatBedrockConverse } from '@langchain/aws';
 import { toOpenAiCompatibleToolSchema } from '@src/modules/aiOrdering/runtime/openaiCompatible';
+import { readAiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 
 import type { AiOrderingTextModel } from '@src/modules/aiOrdering/runtime/model';
 import type { z } from 'zod';
@@ -47,8 +48,9 @@ export function createBedrockConverseTextModel(
   return {
     async invoke(messages, options) {
       const result = await chat.invoke(messages, options);
+      const usage = readAiOrderingTokenUsage(result);
 
-      return { content: result.content };
+      return { content: result.content, ...(usage ? { usage } : {}) };
     },
   };
 }

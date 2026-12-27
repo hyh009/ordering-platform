@@ -1,4 +1,8 @@
 import { toAiOrderingPromptPreludeDtos } from '@src/models/aiOrdering/mapper';
+import {
+  toAiOrderingEvalRunUsageDto,
+  toAiOrderingEvalUsageDto,
+} from '@src/models/aiOrderingEval/usageMapper';
 
 import type {
   AiOrderingEvalCartGrade,
@@ -61,6 +65,8 @@ export function toAiOrderingEvalRunSummaryDto(
 export function toAiOrderingEvalConversationSummaryDto(
   conversation: Omit<AiOrderingEvalConversationSummary, 'finalOwnCart'>,
   cartGrade: AiOrderingEvalCartGrade,
+  /** What the usage is priced on; one run's conversations share them. */
+  runModels: AiOrderingEvalRunEntity['models'],
 ): AiOrderingEvalConversationSummaryDto {
   const startedAt = iso(conversation.startedAt);
   const finishedAt = iso(conversation.finishedAt);
@@ -80,6 +86,9 @@ export function toAiOrderingEvalConversationSummaryDto(
     ...(conversation.error ? { error: conversation.error } : {}),
     ...(startedAt ? { startedAt } : {}),
     ...(finishedAt ? { finishedAt } : {}),
+    ...(conversation.usage
+      ? { usage: toAiOrderingEvalUsageDto(conversation.usage, runModels) }
+      : {}),
   };
 }
 
@@ -91,13 +100,23 @@ export function toAiOrderingEvalRunDetailDto(
     cartGrade: AiOrderingEvalCartGrade;
   }[],
 ): AiOrderingEvalRunDetailDto {
+  const usage = toAiOrderingEvalRunUsageDto(
+    conversations.map(({ conversation }) => conversation),
+    run.models,
+  );
+
   return {
     ...toAiOrderingEvalRunSummaryDto(run, facts),
+    ...(usage ? { usage } : {}),
     goals: run.goals,
     menu: run.menu,
     promptPreludes: toAiOrderingPromptPreludeDtos(run.promptPreludes),
     conversations: conversations.map(({ conversation, cartGrade }) =>
-      toAiOrderingEvalConversationSummaryDto(conversation, cartGrade),
+      toAiOrderingEvalConversationSummaryDto(
+        conversation,
+        cartGrade,
+        run.models,
+      ),
     ),
   };
 }
@@ -111,12 +130,14 @@ export function toAiOrderingEvalConversationDetailDto(
   grading: {
     cartGrade: AiOrderingEvalCartGrade;
     expectedFinalCart?: Required<SimulatorExpectedLine>[] | undefined;
+    runModels: AiOrderingEvalRunEntity['models'];
   },
 ): AiOrderingEvalConversationDetailDto {
   return {
     ...toAiOrderingEvalConversationSummaryDto(
       { ...conversation, turnCount: conversation.turns.length },
       grading.cartGrade,
+      grading.runModels,
     ),
     goal: conversation.goal,
     seed: conversation.goal.seed,

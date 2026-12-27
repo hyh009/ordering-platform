@@ -292,9 +292,41 @@ export type AiOrderingEvalConversationSummaryDto = {
   error?: string;
   startedAt?: string;
   finishedAt?: string;
+  /** Absent when nothing was recorded. */
+  usage?: AiOrderingEvalUsageDto;
+};
+
+/** The tokens one model call used. */
+export type AiOrderingEvalCallUsageDto = {
+  inputTokens: number;
+  outputTokens: number;
+};
+
+/** One side's tokens, priced when read. */
+export type AiOrderingEvalSideUsageDto = AiOrderingEvalCallUsageDto & {
+  calls: number;
+  /** Calls not in the token counts, because they reported no usage. */
+  callsWithoutUsage: number;
+  /**
+   * Approximate. `null` when unknown: the model has no price, or no call
+   * reported its usage.
+   */
+  costUsd: number | null;
+};
+
+export type AiOrderingEvalUsageDto = {
+  assistant?: AiOrderingEvalSideUsageDto;
+  simulator: AiOrderingEvalSideUsageDto;
+};
+
+export type AiOrderingEvalRunUsageDto = AiOrderingEvalUsageDto & {
+  /** Conversations no longer pending whose usage is not in the sums. */
+  conversationsWithoutUsage: number;
 };
 
 export type AiOrderingEvalRunDetailDto = AiOrderingEvalRunSummaryDto & {
+  /** Summed over the conversations that have usage; absent when none has. */
+  usage?: AiOrderingEvalRunUsageDto;
   goals: AiOrderingEvalGoal[];
   /** The menu as read when the run started; every conversation saw this one. */
   menu: PublicMenuDto;
@@ -407,6 +439,7 @@ export type AiOrderingEvalTraceRunDto = {
     messages: AiOrderingEvalTraceMessageDto[];
     output?: AiOrderingEvalTraceMessageDto;
     error?: string;
+    usage?: AiOrderingEvalCallUsageDto;
   }[];
 };
 
@@ -428,6 +461,7 @@ export type AiOrderingEvalGuestTraceTurnDto = {
     messages: AiOrderingEvalGuestTraceMessageDto[];
     output?: AiOrderingEvalGuestTraceMessageDto;
     error?: string;
+    usage?: AiOrderingEvalCallUsageDto;
   }[];
 };
 

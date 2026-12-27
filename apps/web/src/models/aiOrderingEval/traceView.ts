@@ -4,7 +4,11 @@
  * conversation) is put back at the message that points at it.
  */
 
-import type { EvalConversationDetail, EvalPromptPrelude } from './types';
+import type {
+  EvalCallUsage,
+  EvalConversationDetail,
+  EvalPromptPrelude,
+} from './types';
 
 type AssistantMessage = NonNullable<
   EvalConversationDetail['trace']
@@ -45,6 +49,7 @@ export type EvalTraceCallView = {
   error?: string;
   /** Why the guest's reply in this call could not be used. */
   invalidReason?: string;
+  usage?: EvalCallUsage;
 };
 
 export type EvalTraceStepView =
@@ -165,6 +170,7 @@ export function buildEvalTraceView(input: {
           ...(call.output ? { output: toOutput(call.output) } : {}),
           ...(call.error !== undefined ? { error: call.error } : {}),
           ...(reason !== undefined ? { invalidReason: reason } : {}),
+          ...(call.usage ? { usage: call.usage } : {}),
         };
       });
     const unmatched = invalid.filter(
@@ -184,6 +190,7 @@ export function buildEvalTraceView(input: {
             ),
             ...(call.output ? { output: toOutput(call.output) } : {}),
             ...(call.error !== undefined ? { error: call.error } : {}),
+            ...(call.usage ? { usage: call.usage } : {}),
           })),
         }),
       );

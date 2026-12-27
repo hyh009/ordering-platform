@@ -201,9 +201,10 @@ export class AiOrderingEvalRunService {
       );
     }
 
-    const { menu } = await this.findRun(runId);
+    const { menu, models } = await this.findRun(runId);
 
     return toAiOrderingEvalConversationDetailDto(conversation, {
+      runModels: models,
       cartGrade: gradeFinalCart({ ...conversation, menu }),
       expectedFinalCart: expectedFinalCart(conversation.goal, menu),
     });
@@ -619,6 +620,7 @@ export class AiOrderingEvalRunService {
         ? { stopDetail: record.stopDetail }
         : {}),
       finalOwnCart: record.finalOwnCart,
+      usage: record.usage,
       ...(trace ? { trace } : {}),
       simulatorTrace: compactAiOrderingEvalGuestTrace(
         record.simulatorTrace,

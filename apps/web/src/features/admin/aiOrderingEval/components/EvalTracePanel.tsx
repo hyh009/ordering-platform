@@ -1,5 +1,8 @@
 import { useAppTranslation } from '@/app/i18n';
-import { EVAL_TRACE_MESSAGE_LABELS } from '@/models/aiOrderingEval';
+import {
+  EVAL_TRACE_MESSAGE_LABELS,
+  formatEvalTokens,
+} from '@/models/aiOrderingEval';
 
 import { EvalSpeakerStep } from './EvalSpeaker';
 
@@ -17,8 +20,11 @@ const TEXT_CLASS =
 /** One turn's model calls. Takes only trace data, so it can be left out whole. */
 export function EvalTracePanel({
   turn,
+  hasUsage,
 }: {
   turn: EvalTraceTurnView | undefined;
+  /** Whether the conversation recorded usage; older ones did not. */
+  hasUsage: boolean;
 }) {
   const { tDefault } = useAppTranslation();
 
@@ -36,13 +42,21 @@ export function EvalTracePanel({
   return (
     <ol className="space-y-4 text-sm">
       {turn.steps.map((step, index) => (
-        <Step key={index} number={index + 1} step={step} />
+        <Step key={index} hasUsage={hasUsage} number={index + 1} step={step} />
       ))}
     </ol>
   );
 }
 
-function Step({ number, step }: { number: number; step: EvalTraceStepView }) {
+function Step({
+  number,
+  step,
+  hasUsage,
+}: {
+  number: number;
+  step: EvalTraceStepView;
+  hasUsage: boolean;
+}) {
   const { tDefault } = useAppTranslation();
   const title =
     step.kind === 'guest'
@@ -64,7 +78,12 @@ function Step({ number, step }: { number: number; step: EvalTraceStepView }) {
       title={title}
     >
       {step.calls.map((call, index) => (
-        <Call key={index} call={call} isNumbered={step.calls.length > 1} />
+        <Call
+          key={index}
+          call={call}
+          hasUsage={hasUsage}
+          isNumbered={step.calls.length > 1}
+        />
       ))}
       {step.kind === 'guest'
         ? step.unmatched.map((output) => (
@@ -81,9 +100,11 @@ function Step({ number, step }: { number: number; step: EvalTraceStepView }) {
 function Call({
   call,
   isNumbered,
+  hasUsage,
 }: {
   call: EvalTraceCallView;
   isNumbered: boolean;
+  hasUsage: boolean;
 }) {
   const { tDefault } = useAppTranslation();
 
@@ -96,6 +117,27 @@ function Call({
           })}
         </h4>
       ) : null}
+
+      <p className="text-xs text-muted-foreground">
+        {call.usage
+          ? tDefault(
+              'admin.aiOrderingEval.usage.tokens',
+              'Input {{input}} · Output {{output}} tokens',
+              {
+                input: formatEvalTokens(call.usage.inputTokens),
+                output: formatEvalTokens(call.usage.outputTokens),
+              },
+            )
+          : hasUsage
+            ? tDefault(
+                'admin.aiOrderingEval.usage.noneReported',
+                'No usage reported',
+              )
+            : tDefault(
+                'admin.aiOrderingEval.usage.notRecorded',
+                'Not recorded',
+              )}
+      </p>
 
       {call.invalidReason !== undefined ? (
         <Unusable reason={call.invalidReason} />
