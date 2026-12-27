@@ -8,7 +8,11 @@ import {
   EvalStopReasonCounts,
 } from '@/features/admin/aiOrderingEval/components/EvalBadges';
 import { EvalCard } from '@/features/admin/aiOrderingEval/components/EvalCard';
-import { EVAL_STOP_REASON_LABELS } from '@/models/aiOrderingEval';
+import { EvalUsageCard } from '@/features/admin/aiOrderingEval/components/EvalUsageCard';
+import {
+  EVAL_STOP_REASON_LABELS,
+  formatEvalCost,
+} from '@/models/aiOrderingEval';
 import { getLocalizedText, languageToLocale } from '@/models/metadata';
 import { Breadcrumb } from '@/shared/components/Breadcrumb';
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable';
@@ -133,6 +137,40 @@ export function AdminAiOrderingEvalRunDetailPage() {
       ),
     },
     {
+      key: 'assistantCost',
+      header: tDefault(
+        'admin.aiOrderingEval.usage.assistantCost',
+        'Assistant cost',
+      ),
+      cellClassName: 'py-3 whitespace-nowrap',
+      render: ({ conversation }) => {
+        const side = conversation.usage?.assistant;
+
+        if (!side) return '—';
+
+        const cost = formatEvalCost(
+          side.costUsd,
+          tDefault('admin.aiOrderingEval.usage.unknownCost', 'Unknown'),
+        );
+
+        if (side.callsWithoutUsage === 0) return cost;
+
+        // Some calls are missing from the sum: marked, so it never looks exact.
+        return (
+          <span
+            className="cursor-help"
+            title={tDefault(
+              'admin.aiOrderingEval.usage.callsWithoutUsage',
+              '{{count}} calls reported no usage',
+              { count: side.callsWithoutUsage },
+            )}
+          >
+            {cost} *
+          </span>
+        );
+      },
+    },
+    {
       key: 'open',
       header: '',
       align: 'right',
@@ -232,6 +270,14 @@ export function AdminAiOrderingEvalRunDetailPage() {
           ))}
         </dl>
       </EvalCard>
+
+      {/* Usage is written as conversations end: until then, nothing to say. */}
+      {run.usage || !vm.isActive ? (
+        <EvalUsageCard
+          conversationsWithoutUsage={run.usage?.conversationsWithoutUsage}
+          usage={run.usage}
+        />
+      ) : null}
 
       <EvalCard
         title={tDefault('admin.aiOrderingEval.stopReasons', 'Stop reasons')}

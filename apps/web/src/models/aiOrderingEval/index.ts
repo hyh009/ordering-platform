@@ -34,3 +34,4 @@ export type {
   EvalTraceTurnView,
 } from './traceView';
 export type * from './types';
+export { formatEvalCost, formatEvalTokens } from './usage';

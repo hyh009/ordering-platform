@@ -51,6 +51,7 @@ function deserializeConversationSummary(
     error: dto.error,
     startedAt: dto.startedAt,
     finishedAt: dto.finishedAt,
+    usage: dto.usage,
   };
 }
 
@@ -64,6 +65,7 @@ export const aiOrderingEvalModel = {
       menu: dto.menu,
       promptPreludes: dto.promptPreludes,
       conversations: dto.conversations.map(deserializeConversationSummary),
+      usage: dto.usage,
     };
   },
 

@@ -69,6 +69,7 @@ export type FinishAiOrderingEvalConversationInput = Pick<
   | 'stopReason'
   | 'stopDetail'
   | 'finalOwnCart'
+  | 'usage'
   | 'trace'
   | 'simulatorTrace'
   | 'finishedAt'

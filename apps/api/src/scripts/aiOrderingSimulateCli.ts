@@ -38,7 +38,7 @@ import type {
  *
  * Each record carries a `trace` with every prompt and tool call, and a
  * `simulatorTrace` with the guest model's own prompts, outputs and retries:
- * debugging material, not for merchants.
+ * debugging material, not for merchants. `usage` totals each side's tokens.
  */
 
 type Args = {

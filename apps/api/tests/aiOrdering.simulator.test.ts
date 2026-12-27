@@ -715,6 +715,91 @@ describe('AI ordering user simulator', () => {
     });
   });
 
+  describe('token usage', () => {
+    const used = (content: string, inputTokens: number) => ({
+      content,
+      usage: { inputTokens, outputTokens: 1 },
+    });
+
+    const modelCall = (inputTokens?: number) => ({
+      callNumber: 1,
+      toolNames: [],
+      messages: [],
+      ...(inputTokens === undefined
+        ? { error: 'provider down' }
+        : { usage: { inputTokens, outputTokens: 2 } }),
+    });
+
+    it('counts every guest call, the retry after an invalid reply included', async () => {
+      const record = await run(
+        goal(),
+        scriptedGuest([used('  ', 10), used(leave(), 20)]),
+        fakeAssistant([message('好的')]),
+      );
+
+      expect(record.usage).toEqual({
+        simulator: {
+          calls: 2,
+          callsWithoutUsage: 0,
+          inputTokens: 30,
+          outputTokens: 2,
+        },
+      });
+      expect(record.simulatorTrace[0]!.calls.map((call) => call.usage)).toEqual(
+        [
+          { inputTokens: 10, outputTokens: 1 },
+          { inputTokens: 20, outputTokens: 1 },
+        ],
+      );
+    });
+
+    it('counts a timed-out guest call as a call without usage', async () => {
+      const record = await run(
+        goal(),
+        scriptedGuest([used('一碗白飯', 10), { hang: true }]),
+        fakeAssistant([message('好的')]),
+        { simulatorTimeoutMs: 20 },
+      );
+
+      expect(record.stopReason).toBe('timeout');
+      expect(record.usage.simulator).toEqual({
+        calls: 2,
+        callsWithoutUsage: 1,
+        inputTokens: 10,
+        outputTokens: 1,
+      });
+    });
+
+    it('totals the assistant calls, a failed one counted without usage', async () => {
+      const assistant = fakeAssistant([
+        message('好的'),
+        new Error('provider down'),
+      ]);
+      const taken = [[modelCall(100), modelCall(200)], [modelCall()]];
+      assistant.takeTrace = () => taken.shift() ?? [];
+
+      const record = await run(
+        goal(),
+        scriptedGuest(['一碗白飯', '再一碗']),
+        assistant,
+      );
+
+      expect(record.stopReason).toBe('assistant_error');
+      expect(record.usage.assistant).toEqual({
+        calls: 3,
+        callsWithoutUsage: 1,
+        inputTokens: 300,
+        outputTokens: 4,
+      });
+      expect(record.usage.simulator).toEqual({
+        calls: 2,
+        callsWithoutUsage: 2,
+        inputTokens: 0,
+        outputTokens: 0,
+      });
+    });
+  });
+
   describe('option buttons', () => {
     it('presses a button when the reply is its exact text', async () => {
       const guest = scriptedGuest(['一杯紅茶', '半糖', leave()]);

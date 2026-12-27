@@ -30,6 +30,7 @@ import { createSimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulato
 import { parseSimulatorReply } from '@src/modules/aiOrdering/evaluation/simulator/output';
 import { ownCartLines } from '@src/modules/aiOrdering/evaluation/simulator/ownCart';
 import { toTraceMessage } from '@src/modules/aiOrdering/evaluation/simulator/trace';
+import { totalSimulatorUsage } from '@src/modules/aiOrdering/evaluation/simulator/usage';
 import {
   SIMULATOR_NOTES,
   renderAssistantEntry,
@@ -378,6 +379,7 @@ export async function runSimulatedConversation(
     for (let attempt = 1; attempt <= SIMULATOR_ATTEMPTS; attempt += 1) {
       const sent = messages.map(toTraceMessage);
       let raw: string;
+      let usage: SimulatorGuestCall['usage'];
 
       try {
         const result = await withDeadline(
@@ -388,6 +390,7 @@ export async function runSimulatedConversation(
             simulatorModel.invoke(messages, { signal, seed: goal.seed }),
         );
         raw = extractText(result.content);
+        usage = result.usage;
       } catch (error) {
         calls.push({
           callNumber: attempt,
@@ -401,6 +404,7 @@ export async function runSimulatedConversation(
         callNumber: attempt,
         messages: sent,
         output: { role: 'ai', content: raw },
+        ...(usage ? { usage } : {}),
       });
       const parsed = parseSimulatorReply(raw);
 
@@ -571,6 +575,18 @@ export async function runSimulatedConversation(
     stopReason,
     ...(stopDetail ? { stopDetail } : {}),
     finalOwnCart: cart,
+    usage: {
+      simulator: totalSimulatorUsage(
+        simulatorTrace.flatMap((entry) => entry.calls),
+      ),
+      ...(trace
+        ? {
+            assistant: totalSimulatorUsage(
+              trace.flatMap((entry) => entry.calls),
+            ),
+          }
+        : {}),
+    },
     ...(trace ? { trace } : {}),
     simulatorTrace,
   };

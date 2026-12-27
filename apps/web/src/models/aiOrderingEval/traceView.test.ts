@@ -43,6 +43,36 @@ describe('buildEvalTraceView', () => {
     ]);
   });
 
+  it("keeps each call's usage, on both sides", () => {
+    const usage = { inputTokens: 10, outputTokens: 2 };
+
+    const [turn] = buildEvalTraceView({
+      trace: [
+        {
+          turnNumber: 1,
+          run: 'send',
+          calls: [
+            { callNumber: 1, toolNames: [], messages: [], usage },
+            { callNumber: 2, toolNames: [], messages: [] },
+          ],
+        },
+      ],
+      simulatorTrace: [
+        {
+          turnNumber: 1,
+          calls: [{ callNumber: 1, messages: guestSent, usage }],
+        },
+      ],
+      invalidOutputs: [],
+      promptPreludes,
+      brief: 'BRIEF',
+    });
+
+    expect(
+      turn?.steps.map((step) => step.calls.map((call) => call.usage)),
+    ).toEqual([[usage], [usage, undefined]]);
+  });
+
   it('labels what the guest is sent, with the brief in place', () => {
     const [turn] = buildEvalTraceView({
       trace: undefined,

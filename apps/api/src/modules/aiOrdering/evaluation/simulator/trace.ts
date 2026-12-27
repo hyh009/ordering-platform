@@ -7,6 +7,7 @@
  */
 
 import { renderAiOrderingMessageText } from '@src/modules/aiOrdering/runtime/debugTrace';
+import { readAiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 
 import type { BaseMessage } from '@langchain/core/messages';
 import type {
@@ -34,6 +35,8 @@ export function toTraceMessage(message: BaseMessage): SimulatorTraceMessage {
 export function toSimulatorModelCall(
   trace: AiOrderingModelCallTrace,
 ): SimulatorModelCall {
+  const usage = readAiOrderingTokenUsage(trace.output);
+
   return {
     callNumber: trace.callNumber,
     toolNames: [...trace.toolNames],
@@ -49,5 +52,6 @@ export function toSimulatorModelCall(
               : String(trace.error),
         }
       : {}),
+    ...(usage ? { usage } : {}),
   };
 }

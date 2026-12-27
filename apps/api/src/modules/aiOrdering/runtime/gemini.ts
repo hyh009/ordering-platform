@@ -8,6 +8,7 @@
 
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { toGeminiToolSchema } from '@src/modules/aiOrdering/runtime/geminiSchema';
+import { readAiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 
 import type { AiOrderingTextModel } from '@src/modules/aiOrdering/runtime/model';
 
@@ -42,8 +43,9 @@ export function createGeminiTextModel(input: {
   return {
     async invoke(messages, options) {
       const result = await chat.invoke(messages, options);
+      const usage = readAiOrderingTokenUsage(result);
 
-      return { content: result.content };
+      return { content: result.content, ...(usage ? { usage } : {}) };
     },
   };
 }

@@ -92,6 +92,7 @@ const aiOrderingEvalConversationSchema =
       stopReason: { type: String, enum: aiOrderingEvalStopReasons },
       stopDetail: { type: String },
       finalOwnCart: { type: Schema.Types.Mixed, default: () => [] },
+      usage: { type: Schema.Types.Mixed },
       trace: { type: Schema.Types.Mixed },
       simulatorTrace: { type: Schema.Types.Mixed },
       error: { type: String },

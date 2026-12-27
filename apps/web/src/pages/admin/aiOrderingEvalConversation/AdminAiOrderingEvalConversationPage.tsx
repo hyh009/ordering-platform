@@ -11,6 +11,7 @@ import { EvalCartLines } from '@/features/admin/aiOrderingEval/components/EvalCa
 import { EvalChatTranscript } from '@/features/admin/aiOrderingEval/components/EvalChatTranscript';
 import { EvalGoalView } from '@/features/admin/aiOrderingEval/components/EvalGoalView';
 import { EvalTracePanel } from '@/features/admin/aiOrderingEval/components/EvalTracePanel';
+import { EvalUsageCard } from '@/features/admin/aiOrderingEval/components/EvalUsageCard';
 import { EVAL_STOP_REASON_LABELS } from '@/models/aiOrderingEval';
 import { Breadcrumb } from '@/shared/components/Breadcrumb';
 import { ErrorState } from '@/shared/components/ErrorState';
@@ -110,6 +111,11 @@ export function AdminAiOrderingEvalConversationPage() {
           </p>
         ) : null}
       </div>
+
+      {/* Usage is written at the end: until then there is nothing to say. */}
+      {conversation.usage || vm.notice !== 'in_progress' ? (
+        <EvalUsageCard usage={conversation.usage} />
+      ) : null}
 
       {/* Long unbroken text wraps, so it never widens the page. */}
       <div className="grid min-w-0 grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-2 lg:items-start">
@@ -222,6 +228,7 @@ export function AdminAiOrderingEvalConversationPage() {
               </div>
               <EvalTracePanel
                 key={vm.selectedTurn}
+                hasUsage={conversation.usage !== undefined}
                 turn={view.trace.find(
                   (turn) => turn.turnNumber === vm.selectedTurn,
                 )}
