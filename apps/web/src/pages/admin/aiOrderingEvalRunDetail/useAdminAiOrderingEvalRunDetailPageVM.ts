@@ -10,6 +10,7 @@ import {
   buildEvalMenuNames,
   isEvalStatusActive,
   shouldPollEvalRun,
+  toEvalCartMatchRate,
   toEvalGoalView,
 } from '@/models/aiOrderingEval';
 import { languageToLocale } from '@/models/metadata';
@@ -160,6 +161,7 @@ export function useAdminAiOrderingEvalRunDetailPageVM() {
       : rows,
     differingCount: rows.filter((row) => row.conversation.cartGrade === 'fail')
       .length,
+    cartMatchRate: toEvalCartMatchRate(run?.conversations ?? []),
     onlyDiffering,
     setOnlyDiffering,
     isActive,
