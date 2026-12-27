@@ -257,6 +257,29 @@ function ChatItem({
         </EvalBubble>
       );
 
+    case 'submit':
+      return (
+        <EvalBubble speaker="guest">
+          <p>
+            {tDefault(
+              'admin.aiOrderingEval.chat.submit',
+              'The guest submitted the order',
+            )}
+          </p>
+        </EvalBubble>
+      );
+
+    case 'unsent':
+      return (
+        <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+          {tDefault(
+            'admin.aiOrderingEval.chat.unsent',
+            'Written but not sent to the assistant',
+          )}
+          : <span className="whitespace-pre-wrap">{item.text}</span>
+        </p>
+      );
+
     case 'guard':
       return (
         <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">

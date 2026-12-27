@@ -51,13 +51,19 @@ const names = buildEvalMenuNames(menu, 'en');
 
 const simulator = (
   message: string,
-  extra: { leaves?: boolean; decision?: 'accept' | 'reject' } = {},
+  extra: {
+    leaves?: boolean;
+    submits?: boolean;
+    decision?: 'accept' | 'reject';
+    attempts?: number;
+  } = {},
 ): EvalTurn['events'][number] => ({
   type: 'simulator',
   raw: message,
   reply: {
     message,
     leaves: extra.leaves ?? false,
+    ...(extra.submits !== undefined ? { submits: extra.submits } : {}),
     ...(extra.decision
       ? {
           card: {
@@ -68,7 +74,7 @@ const simulator = (
         }
       : {}),
   },
-  attempts: 1,
+  attempts: extra.attempts ?? 1,
   durationMs: 1,
 });
 
@@ -214,6 +220,58 @@ describe('toEvalChatTurns', () => {
     ]);
   });
 
+  it('tells a submitted order from a leave, with the text that was not sent', () => {
+    const [submitted, left] = toEvalChatTurns(
+      [
+        turn(1, [
+          simulator('that is all', {
+            leaves: true,
+            submits: true,
+            decision: 'accept',
+          }),
+        ]),
+        turn(2, [simulator('bye', { leaves: true, submits: false })]),
+      ],
+      names,
+    );
+
+    expect(submitted?.items).toEqual([
+      { kind: 'decision_incomplete', decision: 'accept' },
+      { kind: 'unsent', text: 'that is all' },
+      { kind: 'submit' },
+    ]);
+    expect(left?.items).toEqual([
+      { kind: 'unsent', text: 'bye' },
+      { kind: 'leave' },
+    ]);
+  });
+
+  it('reads an older leave with text as a message left unanswered', () => {
+    const [row] = toEvalChatTurns(
+      [turn(1, [simulator('bye', { leaves: true })])],
+      names,
+    );
+
+    expect(row?.items).toEqual([
+      { kind: 'guest', text: 'bye', answered: false },
+      { kind: 'leave' },
+    ]);
+  });
+
+  it('counts no retry for a reply that ended on a refused card', () => {
+    const [row] = toEvalChatTurns(
+      [turn(1, [simulator('', { leaves: true, submits: true })])],
+      names,
+      {
+        invalidOutputs: [
+          { turnNumber: 1, attempt: 1, raw: '[SUBMIT]', error: 'no card' },
+        ],
+      },
+    );
+
+    expect(row).toMatchObject({ retries: 0, items: [{ kind: 'submit' }] });
+  });
+
   it('counts retries, and shows the replies of a turn with no usable one', () => {
     const invalid = (turnNumber: number, attempt: number) => ({
       turnNumber,
@@ -222,10 +280,14 @@ describe('toEvalChatTurns', () => {
       error: 'no message',
     });
 
-    const rows = toEvalChatTurns([turn(1, [simulator('tea')])], names, {
-      invalidOutputs: [invalid(1, 1), invalid(2, 1), invalid(2, 2)],
-      tracedTurns: [1, 2, 3],
-    });
+    const rows = toEvalChatTurns(
+      [turn(1, [simulator('tea', { attempts: 2 })])],
+      names,
+      {
+        invalidOutputs: [invalid(1, 1), invalid(2, 1), invalid(2, 2)],
+        tracedTurns: [1, 2, 3],
+      },
+    );
 
     expect(rows[0]).toMatchObject({ turnNumber: 1, retries: 1 });
     expect(rows[0]?.items).toEqual([
