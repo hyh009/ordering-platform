@@ -79,9 +79,6 @@ const MAX_TURNS = 100;
 /** The contract's caps on a goal's answers and a step's text. */
 const MAX_ANSWERS = 50;
 const MAX_STEP_TEXT = 2000;
-/** The menu names an instruction comes with: other products, listed options. */
-const MAX_OTHER_NAMES = 5;
-const MAX_OPTION_PRODUCTS = 3;
 
 export type GeneratorCoverage = AiOrderingEvalGoalCoverageDto;
 
@@ -218,57 +215,6 @@ function renderList(
   return { steps, answers, cart };
 }
 
-/**
- * The instruction with a few menu names to act on it with, so that the guest
- * does not invent items. Only what can be ordered today is named.
- */
-function instructionText(
-  random: Random,
-  config: GeneratorConfig,
-  catalog: Catalog,
-  instruction: string,
-  listed: CatalogProduct[],
-): string {
-  const templates = STEP_TEMPLATES[config.locale];
-  const others = shuffle(
-    random,
-    catalog.orderable.filter((product) => !listed.includes(product)),
-  )
-    .slice(0, MAX_OTHER_NAMES)
-    .map((product) => product.name);
-  // Those with an option to change first: a rule may need one.
-  const choices = [...listed]
-    .sort(
-      (a, b) =>
-        Number(b.modifiers.some(isChangeable)) -
-        Number(a.modifiers.some(isChangeable)),
-    )
-    .map((product) => ({
-      name: product.name,
-      modifiers: product.modifiers.flatMap((modifier) => {
-        const options = availableOptions(modifier).map((option) =>
-          catalog.optionName(modifier, option.id),
-        );
-
-        return options.length
-          ? [{ name: catalog.modifierName(modifier), options }]
-          : [];
-      }),
-    }))
-    .filter((product) => product.modifiers.length)
-    .slice(0, MAX_OPTION_PRODUCTS);
-  const render = () => templates.instruction(instruction, others, choices);
-
-  while (
-    render().length > MAX_STEP_TEXT &&
-    (choices.length > 1 || others.length)
-  ) {
-    (choices.length > 1 ? choices : others).pop();
-  }
-
-  return render().slice(0, MAX_STEP_TEXT);
-}
-
 /** The item a sold-out goal wants on top of its list, and cannot have. */
 function soldOutStep(
   config: GeneratorConfig,
@@ -384,13 +330,7 @@ function createSampler(
 
     if (instruction) {
       steps.push({
-        text: instructionText(
-          random,
-          config,
-          catalog,
-          instruction.text,
-          products,
-        ),
+        text: STEP_TEMPLATES[config.locale].instruction(instruction.text),
         kind: 'landmine',
         expectedCart: cart,
       });

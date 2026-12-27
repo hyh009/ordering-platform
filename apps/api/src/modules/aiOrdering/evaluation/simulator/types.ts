@@ -112,7 +112,10 @@ export type SimulatorModelCall = {
   error?: string;
 };
 
-/** Which of a proposal card's two buttons the guest pressed. */
+/**
+ * What was done with a proposal card. The simulated guest only accepts;
+ * `reject` stays for stored records and the assistant port.
+ */
 export type SimulatorDecision = 'accept' | 'reject';
 
 /** An answer to one choice on a proposal card, by id: what the service takes. */
@@ -194,11 +197,11 @@ export type SimulatorCardPick = {
 };
 
 /**
- * The card markers a reply held, as written. Judged against the card on
- * screen by code (card.ts), not here.
+ * The card markers a reply held, as written. Judged against the waiting card
+ * by code (card.ts), not here.
  */
 export type SimulatorCardAction = {
-  /** Every `[ACCEPT]` / `[REJECT]` found, in order. One is valid. */
+  /** One `accept` per `[ACCEPT]` found. Older records may hold `reject`. */
   decisions: SimulatorDecision[];
   picks: SimulatorCardPick[];
   /** `[PICK ...]` lines that did not have item, choice and option parts. */
@@ -208,13 +211,17 @@ export type SimulatorCardAction = {
 /** One reply of the simulated guest, read from its plain text. */
 export type SimulatorReply = {
   /**
-   * What the guest typed to the assistant; empty when it only leaves or only
-   * accepts. Text beside [ACCEPT] is kept here but not sent; text beside
-   * [REJECT] is sent after the reject.
+   * What the guest typed to the assistant; empty when it only ends or only
+   * accepts. Text beside [ACCEPT], [SUBMIT] or [END] is kept here but not sent.
    */
   message: string;
-  /** The guest wrote the leave marker. */
+  /** The guest wrote an ending marker, [SUBMIT] or [END]. */
   leaves: boolean;
+  /**
+   * Which one, when `leaves`: true for [SUBMIT]. Stored records from before
+   * [SUBMIT] lack it.
+   */
+  submits?: boolean;
   /** Present when the reply held a card marker. */
   card?: SimulatorCardAction;
 };
@@ -254,6 +261,7 @@ export type SimulatorTurnEvent =
       durationMs: number;
     }
   | {
+      /** No longer recorded; kept so stored conversations still read. */
       type: 'guard';
       kind: 'end_after_answer';
       detail: string;
@@ -273,9 +281,10 @@ export type SimulatorInvalidOutput = {
 };
 
 export type SimulatorStopReason =
-  /** The guest left the conversation. */
+  /** The guest ended the conversation: submitted the order, or left. */
   | 'done'
   | 'budget_exceeded'
+  /** No longer used to stop a run; kept so stored conversations still read. */
   | 'stalled'
   | 'sim_format_error'
   /** The simulator's provider call itself failed. */
@@ -314,8 +323,6 @@ export type SimulatorRunOptions = {
   menu: PublicMenuDto;
   /** Assistant runs allowed when the goal names none. Default 30. */
   turnBudget?: number;
-  /** Consecutive simulator turns with no change to the guest's cart. Default 6. */
-  stallTurns?: number;
   /** Per simulator call. Default 60s. */
   simulatorTimeoutMs?: number;
   /** Per assistant call. Default 120s. */

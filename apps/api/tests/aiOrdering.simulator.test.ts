@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addOp,
   cardAddOp,
+  cardChoice,
   fakeAssistant,
   goal,
   leave,
@@ -17,6 +18,10 @@ import {
   runSimulatedConversation,
   SimulatorDecisionRefused,
 } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
+import {
+  renderCardProblem,
+  SIMULATOR_NOTES,
+} from '../src/modules/aiOrdering/evaluation/simulator/view.js';
 
 import type { FakeAssistant } from './fixtures/aiOrderingSimulator.js';
 import type {
@@ -38,6 +43,9 @@ function run(
     options: { menu: AI_ORDERING_MENU_FIXTURE, ...options },
   });
 }
+
+/** A turn's prompt, without the brief the fake saw before it. */
+const turnPrompt = (seen: string) => seen.split('之前的對話：')[1]!;
 
 const riceExpected = [{ productId: 'prod-rice', quantity: 1 }];
 const riceGoal = () =>
@@ -78,68 +86,106 @@ describe('AI ordering user simulator', () => {
       expect(record.assistantRuns).toBe(1);
     });
 
-    it('leaves with a message only once the guest has seen the answer', async () => {
-      const guest = scriptedGuest([leave('謝謝，這樣就好'), leave()]);
-      const assistant = fakeAssistant([message('不客氣！')]);
+    it.each([
+      ['[SUBMIT]', true],
+      ['[submit]', true],
+      ['[END]', false],
+      ['[end]', false],
+      ['[END] [SUBMIT]', true],
+    ])('ends at once on %s', async (marker, submits) => {
+      const guest = scriptedGuest([marker, '不該再問']);
+      const assistant = fakeAssistant([message('好的')]);
 
       const record = await run(goal(), guest, assistant);
 
       expect(record.stopReason).toBe('done');
-      // The marker never reaches the assistant.
-      expect(assistant.sent.map((entry) => entry.message)).toEqual([
-        '謝謝，這樣就好',
+      expect(guest.calls()).toBe(1);
+      expect(record.turns).toHaveLength(1);
+      expect(record.turns[0]!.events).toEqual([
+        expect.objectContaining({
+          type: 'simulator',
+          reply: { message: '', leaves: true, submits },
+        }),
       ]);
-      expect(record.turns[0]!.events.map((event) => event.type)).toEqual([
-        'simulator',
-        'assistant',
-        'guard',
-      ]);
-      expect(guest.seen[1]).toContain('不客氣！');
-      expect(guest.seen[1]).toContain('你剛才說要離開');
-      expect(record.turns).toHaveLength(2);
     });
 
-    it('carries on when the answer to a closing message needs more from the guest', async () => {
-      const guest = scriptedGuest([
-        leave('一份香雞排，就這樣'),
-        '那換一碗白飯',
-        leave(),
-      ]);
-      const assistant = fakeAssistant([
-        message('香雞排賣完了'),
-        proposal('p1', [addOp('op1', 'prod-rice')], false),
-      ]);
+    it.each(['[SUBMIT]', '[END]'])(
+      'keeps text beside %s in the record and does not send it',
+      async (marker) => {
+        const raw = `不辣 ${marker}`;
+        const assistant = fakeAssistant([message('好的')]);
+
+        const record = await run(goal(), scriptedGuest([raw]), assistant);
+
+        expect(assistant.sent).toEqual([]);
+        expect(record.assistantRuns).toBe(0);
+        expect(record.stopReason).toBe('done');
+        expect(record.turns[0]!.events[0]).toMatchObject({
+          raw,
+          reply: { message: '不辣', leaves: true },
+        });
+      },
+    );
+
+    it.each(['[SUBMIT]', '[END]'])(
+      'accepts the card first, then ends, on [ACCEPT] with %s',
+      async (marker) => {
+        const guest = scriptedGuest(['一碗白飯', `[ACCEPT] ${marker}`]);
+        const assistant = fakeAssistant([
+          proposal('p1', [addOp('op1', 'prod-rice')]),
+        ]);
+
+        const record = await run(riceGoal(), guest, assistant);
+
+        expect(record.turns[1]!.events.map((event) => event.type)).toEqual([
+          'simulator',
+          'decision',
+        ]);
+        expect(assistant.decisions).toEqual([
+          { proposalId: 'p1', decision: 'accept' },
+        ]);
+        expect(record.stopReason).toBe('done');
+        expect(record.finalOwnCart).toHaveLength(1);
+        expect(guest.calls()).toBe(2);
+      },
+    );
+
+    it.each(['[SUBMIT]', '[END]'])(
+      'ends without a retry when the card would not take [ACCEPT] beside %s',
+      async (marker) => {
+        const guest = scriptedGuest(['一碗牛肉麵', `[ACCEPT] ${marker}`]);
+        const assistant = fakeAssistant([
+          proposal('p1', [
+            cardAddOp('op1', 'prod-beef-noodle', [spiceChoice()]),
+          ]),
+        ]);
+
+        const record = await run(goal(), guest, assistant);
+
+        expect(record.stopReason).toBe('done');
+        expect(guest.calls()).toBe(2);
+        expect(assistant.decisions).toEqual([]);
+        expect(record.invalidOutputs).toEqual([
+          expect.objectContaining({
+            turnNumber: 2,
+            attempt: 1,
+            error: expect.stringContaining('辣度'),
+          }),
+        ]);
+      },
+    );
+
+    it('ends without a retry on [ACCEPT] with no card waiting', async () => {
+      const guest = scriptedGuest(['[ACCEPT] [SUBMIT]']);
+      const assistant = fakeAssistant([message('好的')]);
 
       const record = await run(goal(), guest, assistant);
 
-      expect(assistant.sent).toHaveLength(2);
       expect(record.stopReason).toBe('done');
-      expect(record.finalOwnCart).toHaveLength(1);
-    });
-
-    it('lets the guest answer the card of its closing message, then leave after reading the answer', async () => {
-      const guest = scriptedGuest([
-        leave('一碗白飯，就這樣'),
-        '[ACCEPT] [END]',
-        leave(),
+      expect(guest.calls()).toBe(1);
+      expect(record.invalidOutputs).toEqual([
+        expect.objectContaining({ turnNumber: 1, attempt: 1 }),
       ]);
-      const assistant = fakeAssistant([
-        proposal('p1', [addOp('op1', 'prod-rice')]),
-      ]);
-
-      const record = await run(riceGoal(), guest, assistant);
-
-      expect(record.turns[1]!.events.map((event) => event.type)).toEqual([
-        'simulator',
-        'decision',
-        'guard',
-      ]);
-      expect(record.turns[1]!.events[1]).toMatchObject({
-        type: 'decision',
-        decision: 'accept',
-      });
-      expect(record.stopReason).toBe('done');
-      expect(record.finalOwnCart).toHaveLength(1);
     });
 
     it('drops a speaker label the model copied from the transcript', async () => {
@@ -161,7 +207,7 @@ describe('AI ordering user simulator', () => {
 
       const record = await run(riceGoal(), guest, assistant);
 
-      expect(guest.seen[1]).toContain('[提案卡片（待你決定）]');
+      expect(turnPrompt(guest.seen[1]!)).toContain('[提案卡]');
       expect(record.turns[1]!.events[1]).toMatchObject({
         type: 'decision',
         proposalId: 'p1',
@@ -175,7 +221,7 @@ describe('AI ordering user simulator', () => {
       ]);
       expect(record.stopReason).toBe('done');
       // What the guest did shows in the transcript it reads next.
-      expect(guest.seen[2]).toContain('你: [ACCEPT]');
+      expect(guest.seen[2]).toContain('你: （接受了提案卡：加入 prod-rice');
     });
 
     it('does nothing on its own: a card stays pending until the guest answers', async () => {
@@ -190,94 +236,57 @@ describe('AI ordering user simulator', () => {
       expect(record.finalOwnCart).toEqual([]);
     });
 
-    it('rejects the card, then sends what the guest wants instead, for one assistant run', async () => {
+    it('says in the history what each accepted card did', async () => {
       const guest = scriptedGuest([
-        '一碗白飯',
-        '[REJECT] 改成兩碗白飯',
+        '一碗牛肉麵和一碗白飯',
+        '[ACCEPT]',
+        '不要了',
+        '[ACCEPT]',
         leave(),
       ]);
       const assistant = fakeAssistant([
-        proposal('p1', [addOp('op1', 'prod-rice')]),
-        message('好的'),
+        proposal('p1', [
+          {
+            ...cardAddOp('op1', 'prod-beef-noodle', [
+              spiceChoice(['opt-spice-mild']),
+            ]),
+            summary: '+ 牛肉麵 ×1 · 小辣',
+            summaryWithoutChoices: '+ 牛肉麵 ×1',
+          } as AiOrderingOperation,
+          { ...addOp('op2', 'prod-rice'), summary: '+ 白飯 ×1' },
+        ]),
+        proposal('p2', [
+          {
+            type: 'remove_own_item',
+            operationId: 'op3',
+            itemId: 'item-unknown',
+            summary: '− 白飯',
+          } as AiOrderingOperation,
+        ]),
       ]);
 
-      // A budget of two: the first message, then reject plus message as one.
-      const record = await run(goal({ maxTurns: 2 }), guest, assistant);
+      await run(goal(), guest, assistant);
 
-      expect(assistant.decisions).toEqual([
-        { proposalId: 'p1', decision: 'reject' },
-      ]);
-      expect(assistant.sent.map((entry) => entry.message)).toEqual([
-        '一碗白飯',
-        '改成兩碗白飯',
-      ]);
-      // Rejected first, so the message supersedes nothing.
-      expect(assistant.superseded).toEqual([]);
-      expect(record.turns[1]!.events.map((event) => event.type)).toEqual([
-        'simulator',
-        'decision',
-        'assistant',
-      ]);
-      expect(record.assistantRuns).toBe(2);
-      expect(record.stopReason).toBe('done');
-      expect(guest.seen[2]).toContain('你: [REJECT]');
-      expect(guest.seen[2]).toContain('你: 改成兩碗白飯');
+      expect(guest.seen[4]).toContain(
+        '你: （接受了提案卡：加入 牛肉麵 ×1 · 小辣；加入 白飯 ×1）',
+      );
+      expect(guest.seen[4]).toContain('你: （接受了提案卡：移除 白飯）');
     });
 
-    it('blocks a bare reject, asks what the guest wants, and takes the re-answer', async () => {
-      const guest = scriptedGuest([
-        '一碗白飯',
-        '[REJECT]',
-        '[REJECT] 不要白飯了',
-        leave(),
-      ]);
-      const assistant = fakeAssistant([
-        proposal('p1', [addOp('op1', 'prod-rice')]),
-        message('好的'),
-      ]);
-
-      const record = await run(riceGoal(), guest, assistant);
-
-      expect(assistant.decisions).toHaveLength(1);
-      expect(record.invalidOutputs).toEqual([
-        expect.objectContaining({
-          turnNumber: 2,
-          raw: '[REJECT]',
-          error: expect.stringContaining('你想改成什麼'),
-        }),
-      ]);
-      expect(guest.seen[2]).toContain('拒絕提案時，要在同一則回覆裡說');
-      expect(record.assistantRuns).toBe(2);
-    });
-
-    it('stops when every attempt is a bare reject', async () => {
-      const guest = scriptedGuest(['一碗白飯', '[REJECT]']);
-      const assistant = fakeAssistant([
-        proposal('p1', [addOp('op1', 'prod-rice')]),
-      ]);
-
-      const record = await run(riceGoal(), guest, assistant);
-
-      expect(record.stopReason).toBe('sim_format_error');
-      expect(record.stopDetail).toContain('invalid card actions');
-      expect(assistant.decisions).toEqual([]);
-    });
-
-    it('keeps only the reply of a pending proposal in the history', async () => {
+    it('keeps only what was accepted of a settled card in the history', async () => {
       const guest = scriptedGuest(['一碗白飯', '[ACCEPT]', leave()]);
       const card = proposal('p1', [addOp('op1', 'prod-rice')]);
 
       await run(riceGoal(), guest, fakeAssistant([card]));
 
-      // Pending: the card carries the items.
-      expect(guest.seen[1]).toContain('助理: 幫你準備好了\n\n');
-      expect(guest.seen[1]).toContain('- 商品「白飯」: prod-rice');
-      // Settled: nothing about buttons or the proposal is left behind.
-      // The brief comes first in what the fake saw; only the turn's prompt.
-      const prompt = guest.seen[2]!.split('目前的對話：')[1]!;
-      expect(prompt).not.toContain('「接受」');
-      expect(prompt).not.toContain('提案');
-      expect(prompt).not.toContain('prod-rice');
+      // Pending: the card sits under the reply and carries the items.
+      expect(turnPrompt(guest.seen[1]!)).toContain(
+        '此輪你需回覆的內容：\n幫你準備好了\n[提案卡]\n- 白飯：prod-rice',
+      );
+      // Settled: the card is gone, and the accept line says what it was.
+      const prompt = turnPrompt(guest.seen[2]!);
+      expect(prompt).not.toContain('[提案卡]');
+      expect(prompt).not.toContain('- 白飯：prod-rice');
     });
 
     it('names an item by its menu name, whatever the summary says', async () => {
@@ -297,7 +306,7 @@ describe('AI ordering user simulator', () => {
 
       const record = await run(goal(), guest, assistant);
 
-      expect(guest.seen[1]).toContain('商品「牛肉麵」');
+      expect(guest.seen[1]).toContain('- 牛肉麵：prod-beef-noodle');
       expect(record.invalidOutputs).toEqual([]);
       expect(record.finalOwnCart).toEqual([
         expect.objectContaining({ optionIds: ['opt-spice-hot'] }),
@@ -325,7 +334,7 @@ describe('AI ordering user simulator', () => {
 
       const record = await run(goal(), guest, assistant);
 
-      expect(guest.seen[1]).toContain('- 商品「把牛肉麵改辣」\n');
+      expect(guest.seen[1]).toContain('- 把牛肉麵改辣\n');
       expect(record.invalidOutputs).toEqual([]);
       expect(assistant.decisions).toHaveLength(1);
     });
@@ -394,7 +403,7 @@ describe('AI ordering user simulator', () => {
         await run(noodleGoal(), guest, fakeAssistant([noodleCard()]));
 
         expect(guest.seen[1]).toContain(
-          '辣度 (必選; 可選: 不辣 | 小辣 | 大辣): 尚未選擇',
+          '辣度（必選，單選：不辣 | 小辣 | 大辣）：尚未選擇',
         );
         // Names only.
         expect(guest.seen[1]).not.toContain('mod-');
@@ -413,7 +422,7 @@ describe('AI ordering user simulator', () => {
         await run(noodleGoal(), guest, fakeAssistant([card]));
 
         expect(guest.seen[1]).toContain(
-          '辣度 (必選; 可選: 不辣 | 小辣 | 大辣): 小辣',
+          '辣度（必選，單選：不辣 | 小辣 | 大辣）：小辣',
         );
       });
 
@@ -483,7 +492,7 @@ describe('AI ordering user simulator', () => {
           }),
         ]);
         expect(guest.seen[2]).toContain(
-          '「牛肉麵」的「辣度」還沒選，卡片無法送出',
+          '「牛肉麵」的「辣度」還沒選，打字告訴助理你要哪個',
         );
         expect(record.turns[1]!.events[0]).toMatchObject({
           type: 'simulator',
@@ -564,32 +573,38 @@ describe('AI ordering user simulator', () => {
         ]);
       });
 
-      it('blocks a pick that comes without an accept, and an accept with nothing on screen', async () => {
+      it('blocks a pick that comes without an accept', async () => {
         const guest = scriptedGuest([
           '一碗牛肉麵',
-          '[PICK 牛肉麵 > 辣度 > 小辣]\n[REJECT]',
-          '不要了 [REJECT]',
+          '[PICK 牛肉麵 > 辣度 > 小辣]',
+          '[PICK 牛肉麵 > 辣度 > 小辣]\n[ACCEPT]',
           leave(),
         ]);
         const assistant = fakeAssistant([noodleCard()]);
 
         const record = await run(noodleGoal(), guest, assistant);
 
-        expect(record.invalidOutputs[0]!.error).toContain('[ACCEPT]');
-        expect(assistant.decisions).toEqual([
-          { proposalId: 'p1', decision: 'reject' },
-        ]);
+        expect(record.invalidOutputs[0]!.error).toContain(
+          '直接打字告訴助理你要哪個',
+        );
+        expect(assistant.decisions).toHaveLength(1);
       });
 
       it('blocks a card marker when no card is on screen', async () => {
-        const guest = scriptedGuest(['[ACCEPT]', '你好']);
+        const guest = scriptedGuest(['[ACCEPT]', '你好', leave()]);
         const assistant = fakeAssistant([message('好的')]);
 
-        const record = await run(goal(), guest, assistant, { stallTurns: 2 });
+        const record = await run(goal(), guest, assistant);
 
         expect(record.invalidOutputs[0]!.error).toContain(
-          '沒有待你決定的提案卡片',
+          '現在沒有提案卡，直接打一則訊息就好',
         );
+        // The retry says what to do, without naming a marker.
+        const retry =
+          record.simulatorTrace[0]!.calls[1]!.messages.at(-1)!.content;
+        expect(retry).toContain('直接打一則訊息就好');
+        expect(retry).not.toContain('[ACCEPT]');
+        expect(retry).not.toContain('[PICK');
         expect(assistant.decisions).toEqual([]);
         expect(assistant.sent[0]).toEqual({ message: '你好' });
       });
@@ -648,7 +663,7 @@ describe('AI ordering user simulator', () => {
         'human',
       ]);
       expect(first!.messages[0]!.content).toBe(record.brief);
-      expect(first!.messages[1]!.content).toContain('你的購物車');
+      expect(first!.messages[1]!.content).toContain('目前的購物車');
       expect(first!.output).toEqual({ role: 'ai', content: '  ' });
       expect(second!.callNumber).toBe(2);
       expect(second!.messages.map((entry) => entry.role)).toEqual([
@@ -664,6 +679,26 @@ describe('AI ordering user simulator', () => {
       expect(
         record.simulatorTrace[1]!.calls[0]!.messages[1]!.content,
       ).toContain('好的');
+    });
+
+    it("sends the goal's seed with every call", async () => {
+      const guest = scriptedGuest(['一碗白飯', leave()]);
+      const seeds: (number | undefined)[] = [];
+      const model: typeof guest.model = {
+        invoke: (messages, options) => {
+          seeds.push(options?.seed);
+
+          return guest.model.invoke(messages, options);
+        },
+      };
+
+      await run(
+        goal({ seed: 4321 }),
+        { ...guest, model },
+        fakeAssistant([message('好的')]),
+      );
+
+      expect(seeds).toEqual([4321, 4321]);
     });
 
     it('keeps the call whose provider failed, error included', async () => {
@@ -697,7 +732,14 @@ describe('AI ordering user simulator', () => {
         message: '半糖',
         answer: { promptId: 'prompt-1', optionId: 'c-half' },
       });
-      expect(guest.seen[1]).toContain('[選項按鈕] 全糖 | 半糖');
+      const prompt = turnPrompt(guest.seen[1]!);
+      expect(prompt).toContain('[選項題] 要什麼甜度？\n    全糖 | 半糖');
+      // Waiting, so not also written as a past record.
+      expect(prompt).not.toContain('（問了：');
+      // Answered: only a plain record is left.
+      const later = turnPrompt(guest.seen[2]!);
+      expect(later).toContain('（問了：要什麼甜度？ 選項：全糖 | 半糖）');
+      expect(later).not.toContain('[選項題]');
     });
 
     it('sends any other reply as typed text', async () => {
@@ -720,14 +762,7 @@ describe('AI ordering user simulator', () => {
     it('stops at the default budget of 30 assistant runs', async () => {
       const assistant = fakeAssistant([message('好的')]);
 
-      const record = await run(
-        goal(),
-        scriptedGuest(questions(40)),
-        assistant,
-        {
-          stallTurns: 100,
-        },
-      );
+      const record = await run(goal(), scriptedGuest(questions(40)), assistant);
 
       expect(record.stopReason).toBe('budget_exceeded');
       expect(record.assistantRuns).toBe(30);
@@ -745,16 +780,15 @@ describe('AI ordering user simulator', () => {
       expect(record.assistantRuns).toBe(3);
     });
 
-    it('stops a conversation whose cart stops changing', async () => {
+    it('lets a conversation go on while the cart does not change', async () => {
       const record = await run(
         goal(),
-        scriptedGuest(['白飯有嗎']),
-        fakeAssistant([message('請問要什麼？')]),
-        { stallTurns: 3 },
+        scriptedGuest([...questions(10), leave()]),
+        fakeAssistant([message('好的')]),
       );
 
-      expect(record.stopReason).toBe('stalled');
-      expect(record.turns).toHaveLength(3);
+      expect(record.stopReason).toBe('done');
+      expect(record.assistantRuns).toBe(10);
     });
 
     it('retries an empty reply once and carries on', async () => {
@@ -961,11 +995,238 @@ describe('AI ordering user simulator', () => {
           fakeAssistant([message('ok')]),
         );
 
-        for (const marker of ['[ACCEPT]', '[REJECT]', '[PICK', '[END]']) {
+        for (const marker of ['[ACCEPT]', '[SUBMIT]', '[END]']) {
           expect(record.brief).toContain(marker);
+        }
+        expect(record.brief).not.toContain('[REJECT]');
+      },
+    );
+
+    const closingLine = (prompt: string) => prompt.split('\n').at(-1);
+
+    it('ends each prompt with what the last reply is waiting for', async () => {
+      const guest = scriptedGuest([
+        '一碗白飯',
+        '白飯不用了，來杯奶茶',
+        '半糖',
+        leave(),
+      ]);
+      const assistant = fakeAssistant([
+        proposal('p1', [addOp('op1', 'prod-rice')]),
+        sweetnessChoices([{ id: 'c-half', label: '半糖' }]),
+        message('好的'),
+      ]);
+
+      await run(goal(), guest, assistant);
+
+      expect(closingLine(guest.seen[0]!)).toBe('請說第一句話。');
+      expect(turnPrompt(guest.seen[0]!)).toContain('（還沒開始）');
+      // A card with nothing left to choose asks for no pick.
+      expect(closingLine(guest.seen[1]!)).toBe(
+        '助理剛給你一張提案卡：對就回 [ACCEPT]，不對就打字說要改什麼。',
+      );
+      expect(closingLine(guest.seen[2]!)).toBe(
+        '助理剛問你一個選項題：照其中一個選項的字回，或直接打字。',
+      );
+      // Plain text needs no hint: the prompt ends with the reply itself.
+      expect(closingLine(guest.seen[3]!)).toBe('好的');
+    });
+
+    it.each(['zh-TW', 'en'] as const)(
+      'names both ending markers for every goal in %s',
+      async (locale) => {
+        for (const endType of [
+          'complete',
+          'abandon',
+          'question',
+          'sold_out',
+        ] as const) {
+          const record = await run(
+            goal({ locale, endType }),
+            scriptedGuest(['[END]']),
+            fakeAssistant([message('ok')]),
+          );
+
+          expect(record.brief).toContain('[SUBMIT]');
+          expect(record.brief).toContain('[END]');
         }
       },
     );
+
+    it.each(['zh-TW', 'en'] as const)(
+      'names no ending marker in the %s empty-reply notes',
+      (locale) => {
+        const { retry, retryWithCard } = SIMULATOR_NOTES[locale];
+
+        expect(`${retry}${retryWithCard}`).not.toMatch(/\[(END|SUBMIT)\]/);
+      },
+    );
+
+    it('asks the guest to type a required choice still open, not to accept', async () => {
+      const guest = scriptedGuest(['一碗牛肉麵', leave()]);
+      const assistant = fakeAssistant([
+        proposal('p1', [cardAddOp('op1', 'prod-beef-noodle', [spiceChoice()])]),
+      ]);
+
+      await run(goal(), guest, assistant);
+
+      expect(closingLine(guest.seen[1]!)).toBe(
+        '助理剛給你一張提案卡，還有必選的選項沒選：打字告訴助理你要哪個。',
+      );
+    });
+
+    it('says of each card choice whether it must be made and how many it takes', async () => {
+      const guest = scriptedGuest(['一碗牛肉麵', leave()]);
+      const toppings = cardChoice(
+        'mod-topping',
+        '加料',
+        [
+          { optionId: 'opt-topping-pearl', label: '珍珠' },
+          { optionId: 'opt-topping-pudding', label: '布丁' },
+        ],
+        [],
+        { minSelect: 0, maxSelect: 2 },
+      );
+      const assistant = fakeAssistant([
+        proposal('p1', [
+          cardAddOp('op1', 'prod-beef-noodle', [spiceChoice(), toppings]),
+        ]),
+      ]);
+
+      await run(goal(), guest, assistant);
+
+      expect(turnPrompt(guest.seen[1]!)).toContain(
+        '加料（選填，多選，最多 2 個：珍珠 | 布丁）：沒有選',
+      );
+    });
+
+    it.each(['zh-TW', 'en'] as const)(
+      'teaches no pick marker in any %s text the guest reads',
+      async (locale) => {
+        const guest = scriptedGuest([
+          'noodles',
+          '[ACCEPT]',
+          '[PICK x]\n[ACCEPT]',
+        ]);
+        const assistant = fakeAssistant([
+          proposal('p1', [
+            cardAddOp('op1', 'prod-beef-noodle', [spiceChoice()]),
+          ]),
+        ]);
+
+        const record = await run(goal({ locale }), guest, assistant);
+        const read = record.simulatorTrace.flatMap((turn) =>
+          turn.calls.flatMap((call) =>
+            call.messages
+              .filter((entry) => entry.role !== 'ai')
+              .map((entry) => entry.content),
+          ),
+        );
+        const fields = {
+          text: 'x',
+          item: 'x',
+          choice: 'x',
+          option: 'x',
+          min: 1,
+          max: 1,
+        };
+        const problems = (
+          [
+            'no_card',
+            'pick_without_accept',
+            'malformed_pick',
+            'unknown_item',
+            'unknown_choice',
+            'unknown_option',
+            'choice_open',
+            'too_few',
+            'too_many',
+          ] as const
+        ).map((kind) => renderCardProblem({ kind, ...fields }, locale));
+        const { cardInvalid, ...notes } = SIMULATOR_NOTES[locale];
+
+        for (const text of [
+          ...read,
+          ...problems,
+          cardInvalid(problems),
+          ...Object.values(notes),
+        ]) {
+          expect(text).not.toContain('[PICK');
+        }
+      },
+    );
+
+    it('lists products under the reply, then keeps a plain record', async () => {
+      const guest = scriptedGuest(['有什麼喝的', '紅茶', leave()]);
+      const assistant = fakeAssistant([
+        {
+          type: 'products',
+          reply: '有這些',
+          productIds: ['prod-milk-tea', 'prod-black-tea'],
+        },
+        message('好的'),
+      ]);
+
+      await run(goal(), guest, assistant);
+
+      const now = turnPrompt(guest.seen[1]!);
+      expect(now).toContain('此輪你需回覆的內容：\n有這些\n[商品清單] ');
+      // The reply being answered is not in the history as well.
+      expect(now).not.toContain('助理: 有這些');
+      const later = turnPrompt(guest.seen[2]!);
+      expect(later).toContain('助理: 有這些\n（列了商品：');
+      expect(later).toContain('此輪你需回覆的內容：\n好的');
+      expect(later).toContain('（列了商品：');
+      expect(later).not.toContain('[商品清單]');
+    });
+
+    it('shows an added item as its name and quantity', async () => {
+      const guest = scriptedGuest(['一碗白飯', leave()]);
+      const assistant = fakeAssistant([
+        proposal('p1', [
+          { ...addOp('op1', 'prod-rice'), summary: '+ 白飯 ×1' },
+        ]),
+      ]);
+
+      await run(goal(), guest, assistant);
+
+      expect(turnPrompt(guest.seen[1]!)).toContain('[提案卡]\n- 白飯 ×1\n');
+    });
+
+    it('names no card marker in a prompt without a card, even after accepting one', async () => {
+      const guest = scriptedGuest([
+        '一碗牛肉麵',
+        '[PICK 牛肉麵 > 辣度 > 小辣]\n[ACCEPT]',
+        leave(),
+      ]);
+      const assistant = fakeAssistant([
+        proposal('p1', [cardAddOp('op1', 'prod-beef-noodle', [spiceChoice()])]),
+      ]);
+
+      const record = await run(goal(), guest, assistant);
+      const prompts = record.simulatorTrace.map(
+        (turn) => turn.calls[0]!.messages[1]!.content,
+      );
+
+      for (const prompt of [prompts[0]!, prompts[2]!]) {
+        expect(prompt).not.toContain('[ACCEPT]');
+        expect(prompt).not.toContain('[PICK');
+      }
+      expect(prompts[2]).toContain(
+        '你: （接受了提案卡：加入 prod-beef-noodle x1 · 小辣）',
+      );
+    });
+
+    it('points at the card in the empty-reply note while one waits', async () => {
+      const guest = scriptedGuest(['一碗白飯', ' ', '[ACCEPT]', leave()]);
+      const assistant = fakeAssistant([
+        proposal('p1', [addOp('op1', 'prod-rice')]),
+      ]);
+
+      await run(goal(), guest, assistant);
+
+      expect(guest.seen[2]).toContain('請照上面的提案卡回覆');
+    });
 
     it('never shows the expected cart to the guest', async () => {
       const guest = scriptedGuest(['一杯奶茶', leave()]);

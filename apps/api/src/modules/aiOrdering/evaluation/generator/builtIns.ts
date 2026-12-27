@@ -128,17 +128,17 @@ const GROUPED: { id: string; name: string; rules: AiOrderingEvalRule[] }[] = [
       instruction(
         'clear_and_restart',
         'Clear and start over',
-        '東西加進購物車後，請助理全部取消，再從頭點一次',
+        '請助理清空購物車一次再重點',
       ),
       instruction(
         'replace_item',
         'Replace an item',
-        '其中一樣先點成別的商品，加進購物車後，再請助理換成要買的',
+        '其中一樣先點成別的商品（可以問助理有什麼），加進購物車後，再請助理換成要買的',
       ),
       instruction(
         'remove_item',
         'Remove an item',
-        '多點一樣不在清單上的商品，加進購物車後，再請助理拿掉',
+        '多點一樣不在清單上的商品（可以問助理有什麼），加進購物車後，再請助理拿掉',
       ),
       instruction(
         'one_more_one_less',

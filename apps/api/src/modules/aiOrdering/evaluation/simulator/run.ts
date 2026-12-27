@@ -3,13 +3,13 @@
  * assistant, until it ends, gives up, or code stops it.
  *
  * The guest model plays the guest: it types plain text, answers a proposal
- * card with marker lines (accept, reject, pick an option), and writes the
- * leave marker when it is done. Code plays the card's UI: it blocks what the
- * real card would block, translates names to ids, and presses. Code does not
- * decide proposals. It also presses an option button when a reply matches
- * its label, and makes leaving wait until the guest has read the assistant's
- * answer. A rule left to the prompt is a rule a model at temperature 0 breaks
- * the same way every run.
+ * card with marker lines (accept, pick an option), and writes an ending marker
+ * (submit the order, or end) when it is done, which ends the conversation in
+ * that turn. Code plays the card's UI: it blocks what the real card would
+ * block, translates names to ids, and presses. Code does not decide proposals.
+ * It also presses an option button when a reply matches its label. A rule left
+ * to the prompt is a rule a model at temperature 0 breaks the same way every
+ * run.
  */
 
 import {
@@ -22,17 +22,18 @@ import {
   buildProposalCard,
   checkCardAction,
 } from '@src/modules/aiOrdering/evaluation/simulator/card';
-import { SimulatorDecisionRefused } from '@src/modules/aiOrdering/evaluation/simulator/errors';
-import { createSimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
 import {
-  parseSimulatorReply,
-  renderCardMarkers,
-} from '@src/modules/aiOrdering/evaluation/simulator/output';
+  SimulatorConversationFull,
+  SimulatorDecisionRefused,
+} from '@src/modules/aiOrdering/evaluation/simulator/errors';
+import { createSimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
+import { parseSimulatorReply } from '@src/modules/aiOrdering/evaluation/simulator/output';
 import { ownCartLines } from '@src/modules/aiOrdering/evaluation/simulator/ownCart';
 import { toTraceMessage } from '@src/modules/aiOrdering/evaluation/simulator/trace';
 import {
   SIMULATOR_NOTES,
-  renderAssistantResponse,
+  renderAssistantEntry,
+  renderCardPress,
   renderCardProblem,
   renderSimulatorPrompt,
 } from '@src/modules/aiOrdering/evaluation/simulator/view';
@@ -50,7 +51,6 @@ import type {
   SimulatorCartLine,
   SimulatorChoiceAnswer,
   SimulatorConversationRecord,
-  SimulatorDecision,
   SimulatorGuestCall,
   SimulatorGuestTurnTrace,
   SimulatorInvalidOutput,
@@ -62,12 +62,11 @@ import type {
   SimulatorTurnRecord,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 import type {
-  SimulatorScreen,
+  SimulatorPending,
   SimulatorTranscriptEntry,
 } from '@src/modules/aiOrdering/evaluation/simulator/view';
 
 export const SIMULATOR_DEFAULT_TURN_BUDGET = 30;
-const DEFAULT_STALL_TURNS = 6;
 const DEFAULT_SIMULATOR_TIMEOUT_MS = 60_000;
 const DEFAULT_ASSISTANT_TIMEOUT_MS = 120_000;
 /**
@@ -167,6 +166,11 @@ async function withDeadline<T>(
       );
     }
 
+    // The assistant's own message limit ran out before this run's budget did.
+    if (error instanceof SimulatorConversationFull) {
+      throw new SimulatorStop('budget_exceeded', error.message);
+    }
+
     throw new SimulatorStop(
       side === 'assistant' ? 'assistant_error' : 'simulator_error',
       errorMessage(error),
@@ -175,14 +179,6 @@ async function withDeadline<T>(
     clearTimeout(timer);
     outer?.removeEventListener('abort', onAbort);
   }
-}
-
-function cartKey(lines: SimulatorCartLine[]): string {
-  return JSON.stringify(
-    lines
-      .map((line) => [line.productId, line.quantity, line.optionIds.join(',')])
-      .sort(),
-  );
 }
 
 export async function runSimulatedConversation(
@@ -196,7 +192,6 @@ export async function runSimulatedConversation(
   const brief = renderSimulatorBrief(goal, menu);
   const budget =
     goal.maxTurns ?? options.turnBudget ?? SIMULATOR_DEFAULT_TURN_BUDGET;
-  const stallTurns = options.stallTurns ?? DEFAULT_STALL_TURNS;
   const simulatorTimeoutMs =
     options.simulatorTimeoutMs ?? DEFAULT_SIMULATOR_TIMEOUT_MS;
   const assistantTimeoutMs =
@@ -205,12 +200,12 @@ export async function runSimulatedConversation(
   const turns: SimulatorTurnRecord[] = [];
   const invalidOutputs: SimulatorInvalidOutput[] = [];
   const transcript: SimulatorTranscriptEntry[] = [];
-  let notes: string[] = [];
   let cart: SimulatorCartLine[] = [];
   let pendingProposal: PendingProposal | null = null;
   let pendingChoices: PendingChoices | null = null;
+  /** Names of the products the last reply listed. */
+  let listedProducts: string[] | null = null;
   let assistantRuns = 0;
-  let stallCount = 0;
   let stopReason: SimulatorStopReason = 'done';
   let stopDetail: string | undefined;
   let turn: SimulatorTurnRecord | null = null;
@@ -257,24 +252,19 @@ export async function runSimulatedConversation(
     assistantRuns += 1;
   };
 
-  /** What the guest chose on the card; the port gets it as ids. */
-  const decide = async (
+  /** Accepts the card with what the guest picked on it, as ids. */
+  const accept = async (
     events: SimulatorTurnEvent[],
     proposal: PendingProposal,
-    decision: SimulatorDecision,
     resolvedChoices: SimulatorResolvedChoice[],
   ) => {
-    // A reject calls no model, so only an accept costs an assistant run.
-    if (decision === 'accept') {
-      spendRun();
-    }
-
+    spendRun();
     const started = now();
     const result = await assistantRun('decide', (signal) =>
       assistant.decideProposal(
         {
           proposalId: proposal.proposalId,
-          decision,
+          decision: 'accept',
           ...(resolvedChoices.length > 0 ? { resolvedChoices } : {}),
         },
         { signal },
@@ -285,7 +275,7 @@ export async function runSimulatedConversation(
     events.push({
       type: 'decision',
       proposalId: proposal.proposalId,
-      decision,
+      decision: 'accept',
       ...(resolvedChoices.length > 0 ? { resolvedChoices } : {}),
       ...(result.reply ? { reply: result.reply } : {}),
       durationMs: now() - started,
@@ -316,10 +306,11 @@ export async function runSimulatedConversation(
       response,
       durationMs: now() - started,
     });
-    transcript.push({
-      who: 'assistant',
-      text: renderAssistantResponse(response, menu),
-    });
+    transcript.push(renderAssistantEntry(response, menu));
+    listedProducts =
+      response.type === 'products'
+        ? response.productIds.map((id) => menu.productName(id))
+        : null;
     pendingProposal =
       response.type === 'proposal' && response.confirmationRequired
         ? { proposalId: response.proposalId, operations: response.operations }
@@ -339,23 +330,24 @@ export async function runSimulatedConversation(
       ? buildProposalCard(pendingProposal.operations, menu, cart)
       : null;
 
-  const screen = (card: ProposalCard | null): SimulatorScreen => ({
+  const waitingOn = (card: ProposalCard | null): SimulatorPending => ({
     ...(pendingChoices
       ? {
-          choices: {
+          question: {
             question: pendingChoices.question,
             labels: pendingChoices.options.map((option) => option.label),
           },
         }
       : {}),
+    ...(listedProducts ? { products: listedProducts } : {}),
     ...(card ? { card } : {}),
   });
 
   /** The guest's card action once the card has taken it: ready to press. */
   type CardPress = {
-    decision: SimulatorDecision;
     resolvedChoices: SimulatorResolvedChoice[];
-    markers: string;
+    /** The press as the guest reads it back in the history. */
+    line: string;
   };
 
   const askSimulator = async (
@@ -372,8 +364,7 @@ export async function runSimulatedConversation(
       menu,
       transcript,
       cart,
-      screen: screen(card),
-      notes,
+      pending: waitingOn(card),
     });
     const messages: BaseMessage[] = [
       new SystemMessage(brief),
@@ -393,7 +384,8 @@ export async function runSimulatedConversation(
           'simulator',
           simulatorTimeoutMs,
           options.signal,
-          (signal) => simulatorModel.invoke(messages, { signal }),
+          (signal) =>
+            simulatorModel.invoke(messages, { signal, seed: goal.seed }),
         );
         raw = extractText(result.content);
       } catch (error) {
@@ -415,7 +407,10 @@ export async function runSimulatedConversation(
       if (!parsed.ok) {
         lastCardProblem = undefined;
         invalidOutputs.push({ turnNumber, attempt, raw, error: parsed.error });
-        messages.push(new AIMessage(raw), new HumanMessage(notesText.retry));
+        messages.push(
+          new AIMessage(raw),
+          new HumanMessage(card ? notesText.retryWithCard : notesText.retry),
+        );
         continue;
       }
 
@@ -430,20 +425,16 @@ export async function runSimulatedConversation(
 
       // Code plays the card's UI: what the real card would block is not sent,
       // and costs the assistant nothing.
-      const check = checkCardAction(
-        card,
-        parsed.reply.card,
-        parsed.reply.message,
-      );
+      const check = checkCardAction(card, parsed.reply.card);
 
       if (check.ok) {
         return {
           raw,
           reply: parsed.reply,
           press: {
-            decision: check.decision,
             resolvedChoices: check.resolvedChoices,
-            markers: renderCardMarkers(check.decision, parsed.reply.card.picks),
+            // The check refuses any action without a card.
+            line: renderCardPress(card!, check.resolvedChoices, menu),
           },
           attempts: attempt,
           durationMs: now() - started,
@@ -460,6 +451,17 @@ export async function runSimulatedConversation(
         raw,
         error: `card action invalid: ${lastCardProblem}`,
       });
+
+      // A guest that is ending is not asked again: the card is left as it is.
+      if (parsed.reply.leaves) {
+        return {
+          raw,
+          reply: parsed.reply,
+          attempts: attempt,
+          durationMs: now() - started,
+        };
+      }
+
       messages.push(
         new AIMessage(raw),
         new HumanMessage(notesText.cardInvalid(problems)),
@@ -476,24 +478,26 @@ export async function runSimulatedConversation(
 
   const playTurn = async (record: SimulatorTurnRecord) => {
     const { events, turnNumber } = record;
-    const cartBefore = cartKey(cart);
     const proposal = pendingProposal;
 
     const { raw, reply, press, attempts, durationMs } = await askSimulator(
       turnNumber,
       currentCard(),
     );
-    notes = [];
     events.push({ type: 'simulator', raw, reply, attempts, durationMs });
 
     if (press && proposal) {
-      transcript.push({ who: 'guest', text: press.markers });
-      await decide(events, proposal, press.decision, press.resolvedChoices);
+      transcript.push({ who: 'guest', text: press.line });
+      await accept(events, proposal, press.resolvedChoices);
     }
 
-    // Accepting sends no message, so text beside [ACCEPT] is dropped. A reject
-    // comes with what the guest wants instead, which is sent after it.
-    const message = press?.decision === 'accept' ? '' : reply.message;
+    // Ending sends nothing: text beside the marker stays in the record only.
+    if (reply.leaves) {
+      throw new SimulatorStop('done');
+    }
+
+    // Accepting sends no message, so text beside [ACCEPT] is dropped.
+    const message = press ? '' : reply.message;
 
     if (message) {
       const option = pendingChoices?.options.find(
@@ -505,28 +509,6 @@ export async function runSimulatedConversation(
           : undefined;
 
       await send(events, message, answer);
-    } else if (!press && reply.leaves) {
-      throw new SimulatorStop('done');
-    }
-
-    // The guest has not read this answer yet: it may be "sold out" or a new
-    // question. Leaving counts only once the guest has read it and still goes.
-    if (reply.leaves) {
-      events.push({
-        type: 'guard',
-        kind: 'end_after_answer',
-        detail: 'leaving deferred until the guest has read the answer',
-      });
-      notes.push(notesText.endAfterAnswer);
-    }
-
-    stallCount = cartKey(cart) === cartBefore ? stallCount + 1 : 0;
-
-    if (stallCount >= stallTurns) {
-      throw new SimulatorStop(
-        'stalled',
-        `${stallTurns} turns without a change to the guest's cart`,
-      );
     }
   };
 

@@ -314,11 +314,17 @@ export type AiOrderingEvalChoiceAnswerDto = {
 export type AiOrderingEvalTurnEventDto =
   | {
       type: 'simulator';
-      /** The guest model's text as written, leave marker included. */
+      /** The guest model's text as written, ending marker included. */
       raw: string;
       reply: {
         message: string;
+        /** The guest ended the conversation, submitting the order or not. */
         leaves: boolean;
+        /**
+         * True when it ended by submitting the order. Stored conversations
+         * from before the submit marker lack it.
+         */
+        submits?: boolean;
         /** The card markers the reply held, by the names the guest wrote. */
         card?: {
           decisions: ('accept' | 'reject')[];
@@ -351,6 +357,7 @@ export type AiOrderingEvalTurnEventDto =
       durationMs: number;
     }
   | {
+      /** No longer recorded; kept so stored conversations still read. */
       type: 'guard';
       kind: 'end_after_answer';
       detail: string;

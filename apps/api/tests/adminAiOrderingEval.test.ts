@@ -552,7 +552,7 @@ describe('admin AI ordering eval API', () => {
     ).toEqual([1, 2, 3]);
     const guestCall = record.simulatorTrace[0].calls[0];
     expect(guestCall.messages[0]).toEqual({ role: 'system', ref: 'brief' });
-    expect(guestCall.messages[1].content).toContain('你的購物車');
+    expect(guestCall.messages[1].content).toContain('目前的購物車');
     expect(guestCall.output).toEqual({ role: 'ai', content: '一碗白飯' });
     expect(record.simulatorTrace[1].calls[0].output.content).toBe('[ACCEPT]');
     expect(JSON.stringify(record.simulatorTrace)).not.toContain(
@@ -765,6 +765,10 @@ describe('admin AI ordering eval API', () => {
     const MODELS = '/api/v1/admin/ai-ordering/eval-models';
     const gemini = { provider: 'gemini', model: 'gemini-3.5-flash-lite' };
     const gptOss = { provider: 'bedrock-mantle', model: 'openai.gpt-oss-20b' };
+    const gptOssLarge = {
+      provider: 'bedrock-mantle',
+      model: 'openai.gpt-oss-120b',
+    };
     const serverEnv = { ...env };
 
     // Every value set here: a developer's `.env` must not decide the outcome.
@@ -826,7 +830,7 @@ describe('admin AI ordering eval API', () => {
 
       const { data } = await listModels();
 
-      expect(data.models).toEqual([gemini, gptOss]);
+      expect(data.models).toEqual([gemini, gptOss, gptOssLarge]);
     });
 
     it("adds the server's own default models once each", async () => {
@@ -841,7 +845,7 @@ describe('admin AI ordering eval API', () => {
         model: 'server-assistant-model',
       };
 
-      expect(data.models).toEqual([gemini, gptOss, assistant]);
+      expect(data.models).toEqual([gemini, gptOss, gptOssLarge, assistant]);
       expect(data.defaults).toEqual({ assistant, simulator: gptOss });
     });
 

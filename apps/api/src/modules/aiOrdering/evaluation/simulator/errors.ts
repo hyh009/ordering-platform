@@ -12,3 +12,15 @@ export class SimulatorDecisionRefused extends Error {
     this.name = 'SimulatorDecisionRefused';
   }
 }
+
+/**
+ * What a simulator port throws when the conversation already holds as many
+ * guest messages as the assistant allows. The assistant did not fail: it ends
+ * the conversation as `budget_exceeded`, not `assistant_error`.
+ */
+export class SimulatorConversationFull extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SimulatorConversationFull';
+  }
+}

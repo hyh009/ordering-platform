@@ -1,4 +1,7 @@
+import { createServer } from 'node:http';
+
 import { ChatBedrockConverse } from '@langchain/aws';
+import { HumanMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -7,6 +10,8 @@ import {
   readAiOrderingProviderConnection,
   resolveAiOrderingProvider,
 } from '../src/modules/aiOrdering/runtime/providers.js';
+
+import type { AddressInfo } from 'node:net';
 
 describe('AI ordering provider routes', () => {
   it('reads the gemini key, and nothing without it', () => {
@@ -138,9 +143,9 @@ describe('Bedrock Converse adapter', () => {
   });
 
   it('refuses to build without a region rather than guessing one', () => {
-    expect(() =>
-      adapter?.createChatModel({ apiKey: 'k', model: 'm' }),
-    ).toThrow(/region/);
+    expect(() => adapter?.createChatModel({ apiKey: 'k', model: 'm' })).toThrow(
+      /region/,
+    );
   });
 
   it('renders tool schemas as plain JSON Schema', () => {
@@ -150,6 +155,58 @@ describe('Bedrock Converse adapter', () => {
 
     expect(schema).not.toHaveProperty('$schema');
     expect(schema?.type).toBe('object');
+  });
+});
+
+describe('OpenAI-compatible text model', () => {
+  it("puts a call's seed and temperature 0 in the request body", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const server = createServer((request, response) => {
+      let text = '';
+      request.on('data', (chunk) => (text += String(chunk)));
+      request.on('end', () => {
+        bodies.push(JSON.parse(text) as Record<string, unknown>);
+        response.setHeader('content-type', 'application/json');
+        response.end(
+          JSON.stringify({
+            id: 'c1',
+            object: 'chat.completion',
+            created: 0,
+            model: 'm',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: 'ok' },
+                finish_reason: 'stop',
+              },
+            ],
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+
+    try {
+      const { port } = server.address() as AddressInfo;
+      const model = resolveAiOrderingProvider(
+        'bedrock-mantle',
+      )!.adapter.createTextModel({
+        apiKey: 'k',
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        model: 'openai.gpt-oss-120b',
+        temperature: 0,
+      });
+
+      await model.invoke([new HumanMessage('hi')], { seed: 4321 });
+    } finally {
+      server.close();
+    }
+
+    expect(bodies).toEqual([
+      expect.objectContaining({ seed: 4321, temperature: 0 }),
+    ]);
   });
 });
 

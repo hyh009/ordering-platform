@@ -301,6 +301,10 @@ router.use(requireAuth, requireSuperAdmin());
  *                   type: string
  *                 leaves:
  *                   type: boolean
+ *                   description: The guest ended the conversation.
+ *                 submits:
+ *                   type: boolean
+ *                   description: When `leaves`, true if it ended by submitting the order. Older records lack it.
  *                 card:
  *                   type: object
  *                   description: The card markers the reply held, by name.
