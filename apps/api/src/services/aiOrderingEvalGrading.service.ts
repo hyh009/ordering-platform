@@ -41,13 +41,11 @@ import type {
   AiOrderingEvalRunGrading,
 } from '@src/models/aiOrderingEval/model';
 import type { AiOrderingTextModel } from '@src/modules/aiOrdering/runtime/model';
+import type { AiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 import type {
   AiOrderingEvalConversationRepository,
   AiOrderingEvalRunRepository,
 } from '@src/repositories/aiOrderingEval/repository';
-
-/** How long one grading call may take before its conversation fails. */
-const CALL_TIMEOUT_MS = 180_000;
 
 export type AiOrderingEvalGradingServiceDeps = {
   runs: AiOrderingEvalRunRepository;
@@ -83,8 +81,15 @@ export class AiOrderingEvalGradingService {
       );
     }
 
+    // The schema names the run's own product codes, so the prompt comes first.
+    const prompt = buildGradingInstructions(
+      run.menu,
+      AI_ORDERING_EVAL_PROBLEM_TYPES,
+    );
     const model = this.deps.createModel(
-      gradingResponseSchema(AI_ORDERING_EVAL_PROBLEM_TYPES),
+      gradingResponseSchema(AI_ORDERING_EVAL_PROBLEM_TYPES, [
+        ...prompt.productIds.keys(),
+      ]),
     );
     const { provider, model: modelName } = AI_ORDERING_EVAL_GRADING_MODEL;
 
@@ -133,6 +138,7 @@ export class AiOrderingEvalGradingService {
     void this.execute(
       run,
       gradeable.map((conversation) => conversation.id),
+      prompt,
       model,
       progress,
     ).catch(async (error: unknown) => {
@@ -195,14 +201,10 @@ export class AiOrderingEvalGradingService {
   private async execute(
     run: AiOrderingEvalRunEntity,
     conversationIds: string[],
+    prompt: Prompt,
     model: AiOrderingTextModel,
     progress: AiOrderingEvalRunGrading,
   ): Promise<void> {
-    const prompt = buildGradingInstructions(
-      run.menu,
-      AI_ORDERING_EVAL_PROBLEM_TYPES,
-    );
-
     for (const conversationId of conversationIds) {
       const conversation = await this.deps.conversations.findById({
         runId: run.id,
@@ -250,32 +252,54 @@ export class AiOrderingEvalGradingService {
     model: AiOrderingTextModel,
     progress: AiOrderingEvalRunGrading,
   ): Promise<void> {
-    const input = buildGradingInput(conversation, run.menu);
-
-    progress.usage.calls += 1;
-    const answer = await model
-      .invoke([new SystemMessage(prompt.text), new HumanMessage(input)], {
-        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-      })
-      .catch((error: unknown) => {
+    const messages = [
+      new SystemMessage(prompt.text),
+      new HumanMessage(buildGradingInput(conversation, run.menu)),
+    ];
+    let usage: AiOrderingTokenUsage | undefined;
+    const ask = async () => {
+      progress.usage.calls += 1;
+      const answer = await model.invoke(messages).catch((error: unknown) => {
         progress.usage.callsWithoutUsage += 1;
         throw error;
       });
 
-    // Counted before the answer is read: a malformed one was still billed.
-    if (answer.usage) {
-      progress.usage.inputTokens += answer.usage.inputTokens;
-      progress.usage.outputTokens += answer.usage.outputTokens;
-    } else {
-      progress.usage.callsWithoutUsage += 1;
-    }
+      // Counted before the answer is read: a malformed one was still billed.
+      if (answer.usage) {
+        progress.usage.inputTokens += answer.usage.inputTokens;
+        progress.usage.outputTokens += answer.usage.outputTokens;
+        usage = {
+          inputTokens: (usage?.inputTokens ?? 0) + answer.usage.inputTokens,
+          outputTokens: (usage?.outputTokens ?? 0) + answer.usage.outputTokens,
+        };
+      } else {
+        progress.usage.callsWithoutUsage += 1;
+      }
 
-    const result = parseGradingResponse(
-      extractText(answer.content),
-      AI_ORDERING_EVAL_PROBLEM_TYPES,
-      prompt.productIds,
-      conversation.turns.at(-1)?.turnNumber ?? 0,
-    );
+      return extractText(answer.content);
+    };
+    const read = (text: string) =>
+      parseGradingResponse(
+        text,
+        AI_ORDERING_EVAL_PROBLEM_TYPES,
+        prompt.productIds,
+        conversation.turns.at(-1)?.turnNumber ?? 0,
+      );
+
+    // An answer that cannot be read is asked for once more. A failed call is
+    // not: the model library retries those itself.
+    const first = await ask();
+    let result: ReturnType<typeof read>;
+
+    try {
+      result = read(first);
+    } catch (error) {
+      logger.warn(
+        { err: error, runId: run.id, conversationId: conversation.id },
+        'AI ordering eval grading answer could not be read, asking again',
+      );
+      result = read(await ask());
+    }
 
     await this.deps.conversations.saveModelGrade(
       conversation.id,
@@ -283,7 +307,7 @@ export class AiOrderingEvalGradingService {
         ...result,
         model: { ...progress.model },
         standard: structuredClone(AI_ORDERING_EVAL_PROBLEM_TYPES),
-        ...(answer.usage ? { usage: answer.usage } : {}),
+        ...(usage ? { usage } : {}),
         gradedAt: this.deps.now(),
       },
       conversation.grading?.latest,

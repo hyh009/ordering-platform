@@ -877,7 +877,10 @@ Evaluation and replay:
 - `evaluation/conversationGrading/` — a model lists each eval conversation's
   problems; code alone does the points. The model is one constant (`model.ts`),
   the problem types and points are data (`problemTypes.ts`), and scores are
-  computed when read, so changing points needs no model call
+  computed when read, so changing points needs no model call. The answer is
+  asked for with a `strict` JSON schema (`response.ts`), cleaned before parsing
+  by the steps in `preprocess.ts` (add new fixes there), and asked for once
+  more when it cannot be read; both calls count in the usage
 - `apps/api/src/services/aiOrderingEvalGrading.service.ts` — grading a run in
   the background, and the admin's result, stored apart from the model's and used
   in its place
