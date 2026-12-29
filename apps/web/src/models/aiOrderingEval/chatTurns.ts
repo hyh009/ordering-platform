@@ -31,6 +31,8 @@ export type EvalChatItem =
   | { kind: 'submit' }
   /** Written beside an ending marker, so never sent to the assistant. */
   | { kind: 'unsent'; text: string }
+  /** The guest's note to itself, never sent to the assistant. */
+  | { kind: 'note'; text: string }
   /** Only in conversations stored before guests ended at once. */
   | { kind: 'guard'; detail: string }
   /** A guest reply that could not be used, in a turn with no usable one. */
@@ -83,6 +85,8 @@ export function toEvalChatTurns(
     let attempts = 0;
     let sent = false;
     const guards: EvalChatItem[] = [];
+    const noteItems = (): EvalChatItem[] =>
+      (reply?.notes ?? []).map((text) => ({ kind: 'note', text }));
 
     for (const event of turn.events) {
       switch (event.type) {
@@ -119,6 +123,7 @@ export function toEvalChatTurns(
                     ) ?? event.message,
                 }
               : { kind: 'guest', text: event.message, answered: true },
+            ...noteItems(),
             { kind: 'assistant', response },
           );
 
@@ -163,6 +168,11 @@ export function toEvalChatTurns(
         // Accepting sends no message, so text written beside it was never seen.
         items.push({ kind: 'guest', text: reply.message, answered: false });
       }
+    }
+
+    // A turn that sent nothing still shows what the guest noted in it.
+    if (!sent) {
+      items.push(...noteItems());
     }
 
     if (reply?.leaves) {

@@ -144,6 +144,47 @@ describe('usage in the eval DTOs', () => {
   });
 });
 
+describe("a stored guest reply's notes", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it.each([
+    ['with notes', { notes: ['asked for one more'] }],
+    ['without, as older records are', {}],
+  ])('reads back %s', async (_name, notes) => {
+    const turns = [
+      {
+        turnNumber: 1,
+        events: [
+          {
+            type: 'simulator' as const,
+            raw: 'one tea',
+            reply: { message: 'one tea', leaves: false, ...notes },
+            attempts: 1,
+            durationMs: 1,
+          },
+        ],
+        cartAfter: [],
+      },
+    ];
+    conversations.findOne.mockReturnValue({
+      lean: async () => ({ ...summary('a', 'finished'), turns }),
+    });
+
+    const found = await repository.findById({
+      runId: 'run-1',
+      conversationId: 'a',
+    });
+    const detail = toAiOrderingEvalConversationDetailDto(found!, {
+      cartGrade: 'ungraded',
+      runModels: run.models,
+    });
+
+    expect(detail.turns).toEqual(turns);
+  });
+});
+
 describe('the conversation repository and usage', () => {
   const usage = { simulator: totals(1, 2) };
 

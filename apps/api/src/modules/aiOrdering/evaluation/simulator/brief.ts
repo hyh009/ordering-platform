@@ -5,8 +5,9 @@
  * from here: the seed picks among phrasing variants. Same seed, same brief;
  * that is what makes a conversation re-runnable.
  *
- * Expected carts never reach this text. The guest is told what it wants, never
- * what the right answer looks like.
+ * Expected carts never reach this text: the brief tells the guest what it
+ * wants, not what the right answer looks like. The turn prompt of some goals
+ * does say how the cart differs from the expected one (view.ts).
  */
 
 import type { SimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
@@ -53,6 +54,8 @@ type BriefText = {
   replies: string[];
   formatTitle: string;
   format: string[];
+  /** Added to the format for a goal with a one-off task, by its number. */
+  notes: (task: number) => string[];
 };
 
 const ZH_TW: BriefText = {
@@ -109,6 +112,10 @@ const ZH_TW: BriefText = {
   ],
   formatTitle: '怎麼回覆：',
   format: ['- 當作你在跟店員對話，一次說一則你現在要說的話。'],
+  notes: (task) => [
+    `- 第 ${task} 項的一次性任務做到一半時，在回覆最後加一行筆記，寫接下來要補做什麼，例如：[NOTE] 第 ${task} 項還沒做完：紅茶要再請助理少一杯`,
+    `- 補做完後，再加一行筆記，例如：[NOTE] 第 ${task} 項做完了：紅茶多加的那一杯已經拿掉`,
+  ],
 };
 
 const EN: BriefText = {
@@ -177,7 +184,22 @@ const EN: BriefText = {
   format: [
     '- Talk as if you were speaking with a member of staff, one message at a time.',
   ],
+  notes: (task) => [
+    `- When the one-off task in step ${task} is half done, end your reply with a line noting what you still have to do, for example: [NOTE] step ${task} not done yet: ask to take one black tea off`,
+    `- Once it is finished, add a line again, for example: [NOTE] step ${task} done: the extra black tea is gone`,
+  ],
 };
+
+/**
+ * The number, as the brief lists it, of the one-off task the guest does on the
+ * way to the final cart. Its guest keeps a note of what is left of it. A
+ * sampled goal has one at most.
+ */
+export function oneOffTaskNumber(goal: SimulatorGoal): number | undefined {
+  const index = goal.steps.findIndex((step) => step.kind === 'landmine');
+
+  return index < 0 ? undefined : index + 1;
+}
 
 export function renderSimulatorBrief(
   goal: SimulatorGoal,
@@ -185,6 +207,7 @@ export function renderSimulatorBrief(
 ): string {
   const text = goal.locale === 'en' ? EN : ZH_TW;
   const random = createSeededRandom(goal.seed);
+  const task = oneOffTaskNumber(goal);
   const lines: string[] = [text.role, '', text.stepsTitle];
 
   goal.steps.forEach((step, index) => {
@@ -208,9 +231,7 @@ export function renderSimulatorBrief(
   lines.push(
     '',
     text.delivery[goal.knobs.delivery],
-    ...(goal.steps.some((step) => step.kind === 'landmine')
-      ? [text.deliveryException]
-      : []),
+    ...(task ? [text.deliveryException] : []),
     text.naming[goal.knobs.naming],
     pick(random, text.tone[goal.knobs.tone]),
     text.options[goal.knobs.options],
@@ -221,6 +242,7 @@ export function renderSimulatorBrief(
     '',
     text.formatTitle,
     ...text.format,
+    ...(task ? text.notes(task) : []),
   );
 
   return lines.join('\n');
