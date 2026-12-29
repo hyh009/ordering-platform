@@ -10,6 +10,7 @@ import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { toGeminiToolSchema } from '@src/modules/aiOrdering/runtime/geminiSchema';
 import { readAiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
 
+import type { GoogleGenerativeAIChatCallOptions } from '@langchain/google-genai';
 import type { AiOrderingTextModel } from '@src/modules/aiOrdering/runtime/model';
 
 function createChat(input: {
@@ -43,6 +44,38 @@ export function createGeminiTextModel(input: {
   return {
     async invoke(messages, options) {
       const result = await chat.invoke(messages, options);
+      const usage = readAiOrderingTokenUsage(result);
+
+      return { content: result.content, ...(usage ? { usage } : {}) };
+    },
+  };
+}
+
+/**
+ * A Gemini model that answers with JSON of `responseSchema`, thinking as
+ * little as its thinking levels allow above none: thoughts are billed as
+ * output. For eval grading; the assistant's models are built above and below.
+ */
+export function createGeminiStructuredModel(input: {
+  apiKey: string;
+  model: string;
+  responseSchema: Record<string, unknown>;
+}): AiOrderingTextModel {
+  const chat = new ChatGoogleGenerativeAI({
+    apiKey: input.apiKey,
+    model: input.model,
+    thinkingConfig: { thinkingLevel: 'LOW' },
+  });
+  const responseSchema = input.responseSchema as unknown as NonNullable<
+    GoogleGenerativeAIChatCallOptions['responseSchema']
+  >;
+
+  return {
+    async invoke(messages, options) {
+      const result = await chat.invoke(messages, {
+        ...options,
+        responseSchema,
+      });
       const usage = readAiOrderingTokenUsage(result);
 
       return { content: result.content, ...(usage ? { usage } : {}) };

@@ -4,12 +4,18 @@ import {
   toBedrockConverseToolSchema,
 } from '@src/modules/aiOrdering/runtime/bedrockConverse';
 import {
+  createBedrockInvokeChatModel,
+  createBedrockInvokeTextModel,
+} from '@src/modules/aiOrdering/runtime/bedrockInvoke';
+import {
   createGeminiChatModel,
+  createGeminiStructuredModel,
   createGeminiTextModel,
 } from '@src/modules/aiOrdering/runtime/gemini';
 import { toGeminiToolSchema } from '@src/modules/aiOrdering/runtime/geminiSchema';
 import {
   createOpenAiCompatibleChatModel,
+  createOpenAiCompatibleStructuredModel,
   createOpenAiCompatibleTextModel,
   toOpenAiCompatibleToolSchema,
 } from '@src/modules/aiOrdering/runtime/openaiCompatible';
@@ -40,6 +46,7 @@ export const aiOrderingProviderIds = [
   'ollama',
   'bedrock-chat-completions',
   'bedrock-converse',
+  'bedrock-invoke',
   'bedrock-mantle',
 ] as const;
 
@@ -63,7 +70,8 @@ export type AiOrderingProviderConnection = {
 export type AiOrderingProviderEnv = {
   GEMINI_API_KEY?: string | undefined;
   OLLAMA_BASE_URL?: string | undefined;
-  BEDROCK_API_KEY?: string | undefined;
+  BEDROCK_RUNTIME_API_KEY?: string | undefined;
+  BEDROCK_MANTLE_API_KEY?: string | undefined;
   BEDROCK_REGION?: string | undefined;
 };
 
@@ -100,6 +108,13 @@ export type AiOrderingProviderAdapter = {
   toToolSchema(schema: unknown): Record<string, unknown>;
   /** A plain-text model, with NO tools bound. */
   createTextModel(input: ModelInput): AiOrderingTextModel;
+  /**
+   * A model that answers with JSON of the given schema, on routes that can
+   * ask their provider for that. With no tools bound.
+   */
+  createStructuredModel?(
+    input: ModelInput & { responseSchema: Record<string, unknown> },
+  ): AiOrderingTextModel;
 };
 
 /** Ollama's OpenAI-compatible endpoint on its default port. */
@@ -150,6 +165,7 @@ const adapters: Record<AiOrderingProviderId, AiOrderingProviderAdapter> = {
     toToolSchema: (schema) =>
       toGeminiToolSchema(schema as never) as Record<string, unknown>,
     createTextModel: createGeminiTextModel,
+    createStructuredModel: createGeminiStructuredModel,
   },
   /**
    * A local Ollama server.
@@ -186,16 +202,16 @@ const adapters: Record<AiOrderingProviderId, AiOrderingProviderAdapter> = {
    */
   'bedrock-chat-completions': {
     readConnection: (source) =>
-      source.BEDROCK_API_KEY && source.BEDROCK_REGION
+      source.BEDROCK_RUNTIME_API_KEY && source.BEDROCK_REGION
         ? {
-            apiKey: source.BEDROCK_API_KEY,
+            apiKey: source.BEDROCK_RUNTIME_API_KEY,
             baseUrl: `https://bedrock-runtime.${source.BEDROCK_REGION}.amazonaws.com/openai/v1`,
           }
         : null,
     ...openAiCompatibleConstruction,
   },
   /**
-   * Amazon Bedrock's native Converse API, with the same Bedrock API key as
+   * Amazon Bedrock's native Converse API, with the same runtime API key as
    * `bedrock-chat-completions`.
    *
    * Reaches any Bedrock model with tool use, not just the OpenAI ones. The AWS
@@ -209,8 +225,11 @@ const adapters: Record<AiOrderingProviderId, AiOrderingProviderAdapter> = {
    */
   'bedrock-converse': {
     readConnection: (source) =>
-      source.BEDROCK_API_KEY && source.BEDROCK_REGION
-        ? { apiKey: source.BEDROCK_API_KEY, region: source.BEDROCK_REGION }
+      source.BEDROCK_RUNTIME_API_KEY && source.BEDROCK_REGION
+        ? {
+            apiKey: source.BEDROCK_RUNTIME_API_KEY,
+            region: source.BEDROCK_REGION,
+          }
         : null,
     createChatModel: (input) =>
       createBedrockConverseChatModel(withRegion(input)),
@@ -219,8 +238,25 @@ const adapters: Record<AiOrderingProviderId, AiOrderingProviderAdapter> = {
       createBedrockConverseTextModel(withRegion(input)),
   },
   /**
+   * Amazon Bedrock's InvokeModel API on `bedrock-runtime`, for OpenAI models,
+   * with the same runtime API key. See `bedrockInvoke.ts` for what it cannot
+   * carry.
+   */
+  'bedrock-invoke': {
+    readConnection: (source) =>
+      source.BEDROCK_RUNTIME_API_KEY && source.BEDROCK_REGION
+        ? {
+            apiKey: source.BEDROCK_RUNTIME_API_KEY,
+            baseUrl: `https://bedrock-runtime.${source.BEDROCK_REGION}.amazonaws.com`,
+          }
+        : null,
+    createChatModel: createBedrockInvokeChatModel,
+    toToolSchema: openAiCompatibleConstruction.toToolSchema,
+    createTextModel: createBedrockInvokeTextModel,
+  },
+  /**
    * Amazon Bedrock's newer `bedrock-mantle` endpoint, through its
-   * OpenAI-compatible Chat Completions API, with the same Bedrock API key.
+   * OpenAI-compatible Chat Completions API, with its own Bedrock API key.
    *
    * A separate endpoint from `bedrock-runtime` with its own bearer-token
    * permission (`bedrock-mantle:CallWithBearerToken`), so a key the runtime
@@ -230,13 +266,14 @@ const adapters: Record<AiOrderingProviderId, AiOrderingProviderAdapter> = {
    */
   'bedrock-mantle': {
     readConnection: (source) =>
-      source.BEDROCK_API_KEY && source.BEDROCK_REGION
+      source.BEDROCK_MANTLE_API_KEY && source.BEDROCK_REGION
         ? {
-            apiKey: source.BEDROCK_API_KEY,
+            apiKey: source.BEDROCK_MANTLE_API_KEY,
             baseUrl: `https://bedrock-mantle.${source.BEDROCK_REGION}.api.aws/v1`,
           }
         : null,
     ...openAiCompatibleConstruction,
+    createStructuredModel: createOpenAiCompatibleStructuredModel,
   },
 };
 

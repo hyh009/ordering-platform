@@ -57,12 +57,14 @@ const envSchema = z.object({
    */
   OLLAMA_BASE_URL: optionalEnvString(),
   /**
-   * Optional. The `bedrock-chat-completions`, `bedrock-converse`, and
-   * `bedrock-mantle` routes each need both: a Bedrock API key and the region
-   * whose endpoint they call. Either one missing leaves that route unconfigured, and
-   * so the assistant off.
+   * Optional. Each Bedrock route needs a Bedrock API key and the region whose
+   * endpoint it calls. `bedrock-chat-completions`, `bedrock-converse`, and
+   * `bedrock-invoke` read the runtime key; `bedrock-mantle` reads the mantle
+   * key. Either the key or the region missing leaves that route unconfigured,
+   * and so the assistant off.
    */
-  BEDROCK_API_KEY: optionalEnvString(),
+  BEDROCK_RUNTIME_API_KEY: optionalEnvString(),
+  BEDROCK_MANTLE_API_KEY: optionalEnvString(),
   BEDROCK_REGION: optionalEnvString(),
   /**
    * Which provider route the assistant runs against. One of the ids in
