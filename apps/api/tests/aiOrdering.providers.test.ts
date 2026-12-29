@@ -210,7 +210,8 @@ describe('OpenAI-compatible text model', () => {
     ]);
   });
 
-  it("asks the mantle route for JSON of the given schema in the request's response_format", async () => {
+  it('asks the mantle route for JSON of the given schema, and returns even broken JSON as written after one call', async () => {
+    const brokenJson = '{\n{"ok":true}';
     const bodies: Record<string, unknown>[] = [];
     const server = createServer((request, response) => {
       let text = '';
@@ -227,7 +228,7 @@ describe('OpenAI-compatible text model', () => {
             choices: [
               {
                 index: 0,
-                message: { role: 'assistant', content: '{"ok":true}' },
+                message: { role: 'assistant', content: brokenJson },
                 finish_reason: 'stop',
               },
             ],
@@ -256,14 +257,15 @@ describe('OpenAI-compatible text model', () => {
 
       await expect(
         model.invoke([new HumanMessage('hi')]),
-      ).resolves.toMatchObject({ content: '{"ok":true}' });
+      ).resolves.toMatchObject({ content: brokenJson });
     } finally {
       server.close();
     }
 
+    expect(bodies).toHaveLength(1);
     expect(bodies[0]?.response_format).toEqual({
       type: 'json_schema',
-      json_schema: { name: 'answer', schema: responseSchema },
+      json_schema: { name: 'answer', strict: true, schema: responseSchema },
     });
   });
 });

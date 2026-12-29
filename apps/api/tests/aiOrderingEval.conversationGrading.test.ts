@@ -3,17 +3,24 @@
  * model is called.
  */
 
-import { saveAiOrderingEvalGradeRequestSchema } from '@repo/shared';
+import {
+  AI_ORDERING_EVAL_NO_PRODUCT,
+  saveAiOrderingEvalGradeRequestSchema,
+} from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 
 import { goal } from './fixtures/aiOrderingSimulator.js';
 import { createGradingModel } from '../src/modules/aiOrdering/evaluation/conversationGrading/model.js';
+import { preprocessGradingAnswer } from '../src/modules/aiOrdering/evaluation/conversationGrading/preprocess.js';
 import { AI_ORDERING_EVAL_PROBLEM_TYPES as TYPES } from '../src/modules/aiOrdering/evaluation/conversationGrading/problemTypes.js';
 import {
   buildGradingInput,
   buildGradingInstructions,
 } from '../src/modules/aiOrdering/evaluation/conversationGrading/prompt.js';
-import { parseGradingResponse } from '../src/modules/aiOrdering/evaluation/conversationGrading/response.js';
+import {
+  gradingResponseSchema,
+  parseGradingResponse,
+} from '../src/modules/aiOrdering/evaluation/conversationGrading/response.js';
 import {
   assistantScore,
   gradesAgree,
@@ -114,18 +121,128 @@ describe('gradesAgree', () => {
   });
 });
 
+describe('preprocessGradingAnswer', () => {
+  it.each([
+    ['a code fence', '```json\n{"a": 1}\n```'],
+    ['an extra opening brace', '{\n{"a": 1}'],
+    ['both', '```\n{\n{"a": 1}\n```'],
+  ])('removes %s', (_, text) => {
+    expect(JSON.parse(preprocessGradingAnswer(text))).toEqual({ a: 1 });
+  });
+
+  it('keeps valid JSON as it was', () => {
+    const value = {
+      guestValid: true,
+      problems: [{ reason: '{ { ``` }} 括號' }],
+    };
+
+    for (const text of [
+      JSON.stringify(value),
+      JSON.stringify(value, null, 2),
+      ` \n${JSON.stringify(value)}\n `,
+    ]) {
+      expect(JSON.parse(preprocessGradingAnswer(text))).toEqual(value);
+    }
+  });
+});
+
+describe('gradingResponseSchema', () => {
+  type ObjectSchema = {
+    properties: Record<string, unknown>;
+    required: string[];
+    additionalProperties: boolean;
+  };
+  const objects = (codes: string[]) => {
+    const root = gradingResponseSchema(TYPES, codes) as ObjectSchema;
+    const item = (root.properties.problems as { items: ObjectSchema }).items;
+
+    return { root, item };
+  };
+
+  it('requires every property and allows no other, as strict mode needs', () => {
+    const { root, item } = objects(['P1', 'P2']);
+
+    for (const schema of [root, item]) {
+      expect(schema.required).toEqual(Object.keys(schema.properties));
+      expect(schema.additionalProperties).toBe(false);
+    }
+
+    expect(item.required).toEqual([
+      'type',
+      'level',
+      'who',
+      'firstTurn',
+      'lastTurn',
+      'product',
+      'kind',
+      'reason',
+    ]);
+    expect(item.properties.product).toEqual({
+      anyOf: [{ type: 'string', enum: ['P1', 'P2'] }, { type: 'null' }],
+    });
+    expect(item.properties.kind).toEqual({
+      anyOf: [{ type: 'string' }, { type: 'null' }],
+    });
+    expect(item.properties.level).toEqual({
+      anyOf: [
+        { type: 'string', enum: ['small', 'medium', 'large'] },
+        { type: 'null' },
+      ],
+    });
+  });
+
+  it('allows only a null product for an empty menu', () => {
+    expect(objects([]).item.properties.product).toEqual({ type: 'null' });
+  });
+});
+
 describe('parseGradingResponse', () => {
   const products = new Map([['P1', 'prod-rice']]);
-  const answer = (overrides: object) =>
+  const modelProblem = (type: string, overrides: object = {}) => {
+    const { subject: _subject, ...rest } = problem(type);
+    void _subject;
+
+    return { ...rest, product: 'P1', kind: null, ...overrides };
+  };
+  const answer = (overrides: object, type = 'wrong_action') =>
     JSON.stringify({
       guestValid: true,
-      problems: [{ ...problem('wrong_action'), subject: 'P1', ...overrides }],
+      problems: [modelProblem(type, overrides)],
     });
+  const parsed = (text: string) =>
+    parseGradingResponse(text, TYPES, products, 2).problems[0];
 
   it('turns a product code into the product id', () => {
+    expect(parsed(answer({}))?.subject).toBe('prod-rice');
+  });
+
+  it('reads a null product as no single product', () => {
+    expect(parsed(answer({ product: null }))?.subject).toBe(
+      AI_ORDERING_EVAL_NO_PRODUCT,
+    );
+  });
+
+  it('takes the subject from the field the type uses', () => {
     expect(
-      parseGradingResponse(answer({}), TYPES, products, 2).problems[0]?.subject,
-    ).toBe('prod-rice');
+      parsed(answer({ product: 'P9', kind: '價格', level: 'small' }, 'wording'))
+        ?.subject,
+    ).toBe('價格');
+    expect(parsed(answer({ kind: '多餘' }))?.subject).toBe('prod-rice');
+    expect(
+      parsed(answer({ level: null, kind: '多餘' }, 'forgets_role')),
+    ).not.toHaveProperty('subject');
+  });
+
+  it('reads real answers, extra opening brace or not', () => {
+    for (const text of [
+      '{\n{"guestValid": true, "problems": []}',
+      '{"guestValid": true, "problems": []}',
+    ]) {
+      expect(parseGradingResponse(text, TYPES, products, 2)).toEqual({
+        guestValid: true,
+        problems: [],
+      });
+    }
   });
 
   it('cuts an over-long reason and name, so the admin can save them', () => {
@@ -133,11 +250,10 @@ describe('parseGradingResponse', () => {
       JSON.stringify({
         guestValid: true,
         problems: [
-          {
-            ...problem('wording'),
+          modelProblem('wording', {
             reason: '長'.repeat(900),
-            subject: `${'名'.repeat(119)}😀`,
-          },
+            kind: `${'名'.repeat(119)}😀`,
+          }),
         ],
       }),
       TYPES,
@@ -155,10 +271,7 @@ describe('parseGradingResponse', () => {
   it('refuses more problems than a result may hold', () => {
     const text = JSON.stringify({
       guestValid: true,
-      problems: Array.from({ length: 101 }, () => ({
-        ...problem('wrong_action'),
-        subject: 'P1',
-      })),
+      problems: Array.from({ length: 101 }, () => modelProblem('wrong_action')),
     });
 
     expect(() => parseGradingResponse(text, TYPES, products, 1)).toThrow();
@@ -168,7 +281,8 @@ describe('parseGradingResponse', () => {
     ['text that is not JSON', 'sorry'],
     ['a missing level', answer({ level: undefined })],
     ['an unknown type', answer({ type: 'rudeness' })],
-    ['an unknown product', answer({ subject: 'P9' })],
+    ['an unknown product', answer({ product: 'P9' })],
+    ['a kind problem with no kind', answer({}, 'wording')],
     ['turns out of order', answer({ firstTurn: 2, lastTurn: 1 })],
     ['a turn past the conversation', answer({ firstTurn: 1, lastTurn: 3 })],
     ['a missing field', JSON.stringify({ problems: [] })],

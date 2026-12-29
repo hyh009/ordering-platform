@@ -1233,8 +1233,19 @@ describe('admin AI ordering eval grading API', () => {
     reason: '說錯價格',
   });
 
-  const graded = (problems: unknown[] = [], guestValid = true) =>
-    JSON.stringify({ guestValid, problems });
+  /** The model's answer: it names a kind in `kind`, not in `subject`. */
+  const graded = (
+    problems: ReturnType<typeof misleading>[] = [],
+    guestValid = true,
+  ) =>
+    JSON.stringify({
+      guestValid,
+      problems: problems.map(({ subject, ...problem }) => ({
+        ...problem,
+        product: null,
+        kind: subject,
+      })),
+    });
 
   function seed(
     conversations: Partial<AiOrderingEvalConversationEntity>[] = [{}, {}],
@@ -1347,12 +1358,15 @@ describe('admin AI ordering eval grading API', () => {
         misleading('large', 'guest'),
       ]),
       graded([], false),
+      // Unreadable twice: asked once more, then recorded as failed.
+      'not json',
       'not json',
     ]);
 
     const run = await grade();
 
-    expect(prompts).toHaveLength(3);
+    expect(prompts).toHaveLength(4);
+    expect(prompts[3]).toEqual(prompts[2]);
     // The first message is the same for the whole run, so it can be cached.
     expect(prompts[1]![0]).toBe(prompts[0]![0]);
     expect(run.grading).toMatchObject({
@@ -1365,9 +1379,9 @@ describe('admin AI ordering eval grading API', () => {
       changedCount: 0,
       notComparable: false,
       model: { provider: 'bedrock-mantle', model: 'openai.gpt-oss-120b' },
-      usage: { calls: 3, inputTokens: 3000, outputTokens: 300 },
+      usage: { calls: 4, inputTokens: 4000, outputTokens: 400 },
     });
-    expect(run.grading.usage.costUsd).toBeCloseTo(0.00063, 6);
+    expect(run.grading.usage.costUsd).toBeCloseTo(0.00084, 6);
     expect(run.usage).toBeUndefined();
     expect(
       run.conversations.map((c: { grading: object }) => c.grading),
@@ -1441,6 +1455,46 @@ describe('admin AI ordering eval grading API', () => {
     expect(back.body.data.conversation.grading).toMatchObject({
       changed: false,
       score: 100,
+    });
+  });
+
+  it('asks again for an unreadable answer and sums the usage', async () => {
+    seed([{}]);
+    // A real answer's extra opening brace is read without a second call.
+    const prompts = scriptedGrader([
+      'not json',
+      '{\n{"guestValid": true, "problems": []}',
+    ]);
+
+    const run = await grade();
+
+    expect(prompts).toHaveLength(2);
+    expect(run.grading).toMatchObject({
+      failed: 0,
+      averageScore: 100,
+      usage: {
+        calls: 2,
+        callsWithoutUsage: 0,
+        inputTokens: 2000,
+        outputTokens: 200,
+      },
+    });
+    expect(mocks.conversations()[0]?.grading?.latest?.usage).toEqual({
+      inputTokens: 2000,
+      outputTokens: 200,
+    });
+  });
+
+  it('does not ask again when the call itself fails', async () => {
+    seed([{}]);
+    const prompts = scriptedGrader([new Error('no quota'), graded()]);
+
+    const run = await grade();
+
+    expect(prompts).toHaveLength(1);
+    expect(run.grading).toMatchObject({
+      failed: 1,
+      usage: { calls: 1, callsWithoutUsage: 1 },
     });
   });
 

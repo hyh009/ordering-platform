@@ -10,38 +10,53 @@ import {
   aiOrderingEvalProblemLevels,
   aiOrderingEvalProblemSides,
 } from '@repo/shared';
+import { preprocessGradingAnswer } from '@src/modules/aiOrdering/evaluation/conversationGrading/preprocess';
 import { fitProblemToType } from '@src/modules/aiOrdering/evaluation/conversationGrading/problem';
 import { z } from 'zod';
 
 import type { AiOrderingEvalGradeResult } from '@src/models/aiOrderingEval/model';
 import type { AiOrderingEvalProblemType } from '@src/modules/aiOrdering/evaluation/conversationGrading/problemTypes';
 
+/** Strict mode takes only objects with every property required, and no other. */
+const strictObject = (properties: Record<string, unknown>) => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+const nullable = (schema: Record<string, unknown>) => ({
+  anyOf: [schema, { type: 'null' }],
+});
+
+/** `productCodes` are the codes the prompt listed for the run's menu. */
 export function gradingResponseSchema(
   types: AiOrderingEvalProblemType[],
+  productCodes: string[],
 ): Record<string, unknown> {
-  return {
-    type: 'object',
-    properties: {
-      guestValid: { type: 'boolean' },
-      problems: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            type: { type: 'string', enum: types.map((type) => type.id) },
-            level: { type: 'string', enum: [...aiOrderingEvalProblemLevels] },
-            who: { type: 'string', enum: [...aiOrderingEvalProblemSides] },
-            firstTurn: { type: 'integer' },
-            lastTurn: { type: 'integer' },
-            subject: { type: 'string' },
-            reason: { type: 'string' },
-          },
-          required: ['type', 'who', 'firstTurn', 'lastTurn', 'reason'],
-        },
-      },
+  return strictObject({
+    guestValid: { type: 'boolean' },
+    problems: {
+      type: 'array',
+      items: strictObject({
+        type: { type: 'string', enum: types.map((type) => type.id) },
+        level: nullable({
+          type: 'string',
+          enum: [...aiOrderingEvalProblemLevels],
+        }),
+        who: { type: 'string', enum: [...aiOrderingEvalProblemSides] },
+        firstTurn: { type: 'integer' },
+        lastTurn: { type: 'integer' },
+        // An empty enum is not a valid schema.
+        product:
+          productCodes.length > 0
+            ? nullable({ type: 'string', enum: productCodes })
+            : { type: 'null' },
+        kind: nullable({ type: 'string' }),
+        reason: { type: 'string' },
+      }),
     },
-    required: ['guestValid', 'problems'],
-  };
+  });
 }
 
 /** A text cut to `limit`, never through the middle of a character. */
@@ -72,8 +87,9 @@ const answerSchema = (turnCount: number) => {
             who: z.enum(aiOrderingEvalProblemSides),
             firstTurn: turn,
             lastTurn: turn,
+            product: z.string().nullish(),
             // An over-long text is cut, not refused: only its end is lost.
-            subject: z
+            kind: z
               .string()
               .trim()
               .transform(cut(AI_ORDERING_EVAL_GRADE_LIMITS.subjectLength))
@@ -92,13 +108,6 @@ const answerSchema = (turnCount: number) => {
   });
 };
 
-/** The text of a JSON answer, without the code fence some models add. */
-const unfenced = (text: string) =>
-  text
-    .trim()
-    .replace(/^```(?:json)?\s*/, '')
-    .replace(/\s*```$/, '');
-
 /**
  * The model's answer as a stored result. `productIds` maps the codes the
  * prompt listed to product ids. Throws when the answer is malformed.
@@ -109,19 +118,30 @@ export function parseGradingResponse(
   productIds: ReadonlyMap<string, string>,
   turnCount: number,
 ): AiOrderingEvalGradeResult {
-  const answer = answerSchema(turnCount).parse(JSON.parse(unfenced(text)));
+  const answer = answerSchema(turnCount).parse(
+    JSON.parse(preprocessGradingAnswer(text)),
+  );
   const toProductSubject = (subject: string) =>
     subject === AI_ORDERING_EVAL_NO_PRODUCT ? subject : productIds.get(subject);
 
   return {
     guestValid: answer.guestValid,
-    problems: answer.problems.map((problem) =>
-      fitProblemToType(problem, types, {
+    problems: answer.problems.map(({ product, kind, ...problem }) => {
+      // The answer's two fields are the stored one: which is read is the type's.
+      const countedPer = types.find(
+        ({ id }) => id === problem.type,
+      )?.countedPer;
+      const subject =
+        countedPer === 'product'
+          ? (product ?? AI_ORDERING_EVAL_NO_PRODUCT)
+          : kind;
+
+      return fitProblemToType({ ...problem, subject }, types, {
         toProductSubject,
         refuse: (message) => {
           throw new Error(message);
         },
-      }),
-    ),
+      });
+    }),
   };
 }

@@ -42,14 +42,10 @@ function createChat(input: OpenAiCompatibleModelInput) {
     ...(input.extraParams !== undefined
       ? { modelKwargs: input.extraParams }
       : {}),
-    ...(input.baseUrl !== undefined
-      ? {
-          configuration: {
-            baseURL: input.baseUrl,
-            ...(input.fetch !== undefined ? { fetch: input.fetch } : {}),
-          },
-        }
-      : {}),
+    configuration: {
+      ...(input.baseUrl !== undefined ? { baseURL: input.baseUrl } : {}),
+      ...(input.fetch !== undefined ? { fetch: input.fetch } : {}),
+    },
     ...(input.disableStreaming !== undefined
       ? { disableStreaming: input.disableStreaming }
       : {}),
@@ -78,10 +74,28 @@ export function createOpenAiCompatibleTextModel(
   };
 }
 
+/** The call with `fields` added to its JSON body. */
+function withBodyFields(
+  fields: Record<string, unknown>,
+  send: typeof fetch = fetch,
+): typeof fetch {
+  return (url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+
+    return send(url, { ...init, body: JSON.stringify({ ...body, ...fields }) });
+  };
+}
+
 /**
  * A text model that asks for JSON of `responseSchema` with Chat Completions'
- * `response_format`. Not `strict`: strict mode refuses optional fields, so the
- * caller checks the answer itself.
+ * `response_format`, in `strict` mode: every object in the schema must list all
+ * its properties in `required` and set `additionalProperties: false`. The
+ * caller still checks the answer itself.
+ *
+ * The field is added as the request leaves, out of the library's sight: a
+ * library that sees it parses the answer itself, and on broken JSON silently
+ * asks again up to six times and then throws, so the caller never gets the text
+ * to repair.
  */
 export function createOpenAiCompatibleStructuredModel({
   responseSchema,
@@ -91,13 +105,15 @@ export function createOpenAiCompatibleStructuredModel({
 }): AiOrderingTextModel {
   return createOpenAiCompatibleTextModel({
     ...input,
-    extraParams: {
-      ...input.extraParams,
-      response_format: {
-        type: 'json_schema',
-        json_schema: { name: 'answer', schema: responseSchema },
+    fetch: withBodyFields(
+      {
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: 'answer', strict: true, schema: responseSchema },
+        },
       },
-    },
+      input.fetch,
+    ),
   });
 }
 

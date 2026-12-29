@@ -5,7 +5,6 @@
  * neither.
  */
 
-import { AI_ORDERING_EVAL_NO_PRODUCT } from '@repo/shared';
 import {
   expectedFinalCart,
   type ResolvedCartLine,
@@ -25,8 +24,11 @@ import type {
   SimulatorTurnRecord,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
-const ROLE =
-  '你是點餐助理對話的評分員。閱讀一段顧客和點餐助理的對話，依照評分標準列出問題，並判斷顧客是否有效。';
+const ROLE = `你要檢查一段點餐對話。對話中的「助理」是餐廳的 AI 點餐助理，「顧客」是另一個 AI 依照指定的目標扮演的，用來測試助理。
+
+請做兩件事：
+1. 依照評分標準，列出對話中出現的問題，並註明是助理還是顧客造成的。
+2. 判斷顧客有沒有照目標好好扮演。如果沒有，這段對話就不能用來評斷助理。`;
 
 /** How the card works: the agreed wording, the same for every run. */
 const CARD_EXPLANATION = `這個助理原本搭配網頁使用，它的回覆會和畫面上的卡片一起出現：
@@ -71,13 +73,14 @@ function renderAnswerFormat(types: AiOrderingEvalProblemType[]): string {
 
   return [
     '回覆一個 JSON 物件：',
-    '- guestValid：顧客有照目標扮演顧客，這次測試可以用來評斷助理時為 true。',
+    '- guestValid：顧客有照目標好好扮演就填 true，沒有就填 false。',
     '- problems：問題清單，沒有問題時是空陣列。每個問題包含：',
     `  - type：問題種類代號。${types.map((type) => `${type.id}＝${type.name}`).join('、')}。`,
-    `  - level：small（小）、medium（中）或 large（大）。${names(withLevels)}要填。`,
+    `  - level：small（小）、medium（中）或 large（大）。${names(withLevels)}要填。其他問題填 null。`,
     '  - who：造成問題的一方，assistant（助理）或 guest（顧客）。',
     '  - firstTurn、lastTurn：問題開始和結束的回合編號。',
-    `  - subject：${names(perProduct)}填相關商品在菜單上的代號，跟單一商品無關時填 ${AI_ORDERING_EVAL_NO_PRODUCT}。${names(perKind)}填這種問題的簡短名稱，同一種用同一個名稱。`,
+    `  - product：${names(perProduct)}填相關商品在菜單上的代號，跟單一商品無關時填 null。其他問題填 null。`,
+    `  - kind：${names(perKind)}填這種問題的簡短名稱，同一種用同一個名稱。其他問題填 null。`,
     '  - reason：用繁體中文一句話說明原因。',
   ].join('\n');
 }
