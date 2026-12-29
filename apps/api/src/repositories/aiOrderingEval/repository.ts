@@ -9,10 +9,14 @@ import type {
 } from '@repo/shared';
 import type { AiOrderingPromptPrelude } from '@src/models/aiOrdering/model';
 import type {
+  AiOrderingEvalAdminGrade,
   AiOrderingEvalConversationEntity,
+  AiOrderingEvalConversationGrading,
   AiOrderingEvalConversationSummary,
+  AiOrderingEvalModelGrade,
   AiOrderingEvalRunCounts,
   AiOrderingEvalRunEntity,
+  AiOrderingEvalRunGrading,
 } from '@src/models/aiOrderingEval/model';
 import type { SimulatorTurnRecord } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
@@ -51,6 +55,24 @@ export type AiOrderingEvalRunRepository = {
   ): Promise<void>;
   /** Every run that is pending or running, as `interrupted`. Returns their ids. */
   interruptActive(now: Date): Promise<string[]>;
+  /**
+   * Writes a new grading pass unless one is running. `false` when one is: the
+   * check and the write are one step, so two starts cannot both pass.
+   */
+  startGrading(
+    runId: string,
+    grading: AiOrderingEvalRunGrading,
+  ): Promise<boolean>;
+  /**
+   * Writes only while that same pass — the one with its `startedAt` — is
+   * `running`; `false` otherwise.
+   */
+  updateGrading(
+    runId: string,
+    grading: AiOrderingEvalRunGrading,
+  ): Promise<boolean>;
+  /** Every running grading, as `interrupted`. Returns how many. */
+  interruptGrading(now: Date): Promise<number>;
 };
 
 export type CreateAiOrderingEvalConversationInput = Pick<
@@ -112,6 +134,22 @@ export type AiOrderingEvalConversationRepository = {
     to: AiOrderingEvalConversationStatus;
     at: Date;
   }): Promise<void>;
+  /** A new model result, with the one it replaces. Clears a failure. */
+  saveModelGrade(
+    conversationId: string,
+    latest: AiOrderingEvalModelGrade,
+    previous: AiOrderingEvalModelGrade | undefined,
+  ): Promise<void>;
+  /** Leaves the earlier results as they are. */
+  saveGradeFailure(
+    conversationId: string,
+    failure: NonNullable<AiOrderingEvalConversationGrading['failure']>,
+  ): Promise<void>;
+  /** `null` removes the admin's result. */
+  saveAdminGrade(
+    conversationId: string,
+    admin: AiOrderingEvalAdminGrade | null,
+  ): Promise<void>;
 };
 
 export const aiOrderingEvalRunRepository: AiOrderingEvalRunRepository =

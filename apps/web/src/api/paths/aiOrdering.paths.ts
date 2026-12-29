@@ -22,6 +22,12 @@ export const adminAiOrderingEvalPaths = {
   conversation(runId: string, conversationId: string) {
     return `${EVAL_RUNS}/${encodeURIComponent(runId)}/conversations/${encodeURIComponent(conversationId)}`;
   },
+  grading(runId: string) {
+    return `${EVAL_RUNS}/${encodeURIComponent(runId)}/grading`;
+  },
+  conversationGrading(runId: string, conversationId: string) {
+    return `${EVAL_RUNS}/${encodeURIComponent(runId)}/conversations/${encodeURIComponent(conversationId)}/grading`;
+  },
   rule(ruleId: string) {
     return `${EVAL_RULES}/${encodeURIComponent(ruleId)}`;
   },

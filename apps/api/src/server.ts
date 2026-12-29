@@ -7,6 +7,7 @@ import { connectMongo, connectRedis } from './config/db.js';
 import { env } from './config/env.js';
 import { setRedisClient } from './config/redis.js';
 import { closeAiOrderingCheckpointer } from './modules/aiOrdering/index.js';
+import { aiOrderingEvalGradingService } from './services/aiOrderingEvalGrading.service.js';
 import { aiOrderingEvalRunService } from './services/aiOrderingEvalRun.service.js';
 import { logger } from './utils/logger.js';
 
@@ -26,6 +27,13 @@ async function bootstrap() {
 
   if (interrupted > 0) {
     logger.warn({ interrupted }, 'AI ordering eval runs marked interrupted');
+  }
+
+  // Gradings run in this process too.
+  const gradings = await aiOrderingEvalGradingService.interruptActive();
+
+  if (gradings > 0) {
+    logger.warn({ gradings }, 'AI ordering eval gradings marked interrupted');
   }
 
   const app = createApp();

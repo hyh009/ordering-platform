@@ -31,6 +31,23 @@ const COMPARED_STOP_REASONS: ReadonlySet<SimulatorStopReason> = new Set([
 ]);
 
 /**
+ * Whether a conversation really finished, so there is something for the
+ * grading model to read: the same stops after which its cart is compared.
+ */
+export function isAiOrderingEvalGradeable(conversation: {
+  status: AiOrderingEvalConversationStatus;
+  stopReason?: SimulatorStopReason | undefined;
+  turnCount: number;
+}): boolean {
+  return (
+    conversation.status === 'finished' &&
+    conversation.turnCount > 0 &&
+    conversation.stopReason !== undefined &&
+    COMPARED_STOP_REASONS.has(conversation.stopReason)
+  );
+}
+
+/**
  * Compares the carts of a `finished` conversation whose goal says what to
  * expect and which stopped by `done`, `stalled` or `budget_exceeded`. Any other
  * one is ungraded, as nothing was really tested.

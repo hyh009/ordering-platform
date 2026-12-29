@@ -255,6 +255,13 @@ shows codes there and ids everywhere else.
   GEMINI_API_KEY            the credential for that route
 ```
 
+The Bedrock routes also need `BEDROCK_REGION`. `bedrock-chat-completions`,
+`bedrock-converse`, and `bedrock-invoke` read `BEDROCK_RUNTIME_API_KEY`;
+`bedrock-mantle` reads `BEDROCK_MANTLE_API_KEY`. `bedrock-invoke` sends the Chat
+Completions body to InvokeModel, so it does not stream, and models that offer
+tool calling only through the Responses API (`gpt-6.2-sol` is expected to be one)
+cannot drive the assistant on it.
+
 A provider and a model are one choice: `gemini-3.5-flash-lite` exists only behind
 Google. `runtime/providers.ts` is the registry, and a provider id names a ROUTE,
 not a vendor — reaching Gemini through Vertex would be a second id, because the
@@ -867,6 +874,13 @@ Evaluation and replay:
   that never comes, so it stays read-only by construction: a proposal pauses the
   run, which makes the executing tool unreachable
 - `apps/api/src/scripts/aiOrderingReplayCli.ts` — `pnpm --filter api replay`
+- `evaluation/conversationGrading/` — a model lists each eval conversation's
+  problems; code alone does the points. The model is one constant (`model.ts`),
+  the problem types and points are data (`problemTypes.ts`), and scores are
+  computed when read, so changing points needs no model call
+- `apps/api/src/services/aiOrderingEvalGrading.service.ts` — grading a run in
+  the background, and the admin's result, stored apart from the model's and used
+  in its place
 
 Merchant review (backend):
 

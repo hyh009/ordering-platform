@@ -1,11 +1,17 @@
 /** Form values to requests, and the choices the forms offer. */
 
-import type { EvalGroupFormValues, EvalRuleFormValues } from './formMapper';
+import type {
+  EvalGroupFormValues,
+  EvalProblemFormValues,
+  EvalRuleFormValues,
+} from './formMapper';
 import type {
   EvalGoalBatch,
+  EvalGradingDetail,
   EvalGroup,
   EvalModelChoice,
   GenerateAiOrderingEvalGoalsRequest,
+  SaveAiOrderingEvalGradeRequest,
   SaveAiOrderingEvalGroupRequest,
   SaveAiOrderingEvalRuleRequest,
   StartAiOrderingEvalRunRequest,
@@ -92,5 +98,46 @@ export function toSaveEvalGroupRequest({
     ruleIds,
     // An empty store id is refused: a one-store group needs its store.
     ...(scope === 'store' ? { storeId } : {}),
+  };
+}
+
+type EvalProblemRequest = SaveAiOrderingEvalGradeRequest['problems'][number];
+
+// An empty field is not a number, and must not read as 0.
+const turnNumber = (value: string) =>
+  value.trim() ? Number(value) : Number.NaN;
+
+export function fromEvalProblemForm(
+  values: EvalProblemFormValues,
+  hasLevels: boolean,
+): EvalProblemRequest {
+  const subject = values.subject.trim();
+
+  return {
+    type: values.type,
+    ...(hasLevels ? { level: values.level } : {}),
+    who: values.who,
+    firstTurn: turnNumber(values.firstTurn),
+    lastTurn: turnNumber(values.lastTurn),
+    reason: values.reason.trim(),
+    ...(subject ? { subject } : {}),
+  };
+}
+
+/**
+ * The result in use as a request: every save sends the whole result. Without
+ * one — grading failed — an empty list and a valid guest.
+ */
+export function toEvalGradeRequest(
+  grading: EvalGradingDetail,
+): SaveAiOrderingEvalGradeRequest {
+  return {
+    guestValid: grading.guestValid ?? true,
+    problems: (grading.problems ?? []).map(
+      ({ points: _points, ...problem }) => {
+        void _points;
+        return problem;
+      },
+    ),
   };
 }

@@ -9,13 +9,16 @@ export type AdminCommandFailureReason =
   | 'forbidden'
   | 'group-other-store'
   | 'group-rule-unknown'
+  | 'grading-active'
   | 'invalid'
   | 'model-unavailable'
   | 'network'
   | 'not-found'
+  | 'not-gradeable'
   | 'read-only'
   | 'rule-in-use'
   | 'run-not-active'
+  | 'run-not-ended'
   | 'server'
   | 'unknown'
   | 'user-disabled';
@@ -44,6 +47,10 @@ const ADMIN_CODE_REASON: Partial<Record<ErrorCode, AdminCommandFailureReason>> =
   AI_ORDERING_EVAL_RULE_NOT_FOUND: 'not-found',
   AI_ORDERING_EVAL_GROUP_NOT_FOUND: 'not-found',
   AI_ORDERING_EVAL_RUN_NOT_ACTIVE: 'run-not-active',
+  AI_ORDERING_EVAL_RUN_NOT_ENDED: 'run-not-ended',
+  AI_ORDERING_EVAL_GRADING_ACTIVE: 'grading-active',
+  AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE: 'not-gradeable',
+  AI_ORDERING_EVAL_GRADE_INVALID: 'invalid',
   AI_ORDERING_EVAL_MODEL_UNAVAILABLE: 'model-unavailable',
   AI_ORDERING_EVAL_BUILT_IN_READ_ONLY: 'read-only',
   AI_ORDERING_EVAL_RULE_IN_USE: 'rule-in-use',
@@ -80,6 +87,18 @@ const ADMIN_MESSAGES: Record<AdminCommandFailureReason, { key: string; fallback:
   'run-not-active': {
     key: 'admin.errors.evalRunNotActive',
     fallback: 'This eval run has already stopped.',
+  },
+  'grading-active': {
+    key: 'admin.errors.evalGradingActive',
+    fallback: 'This run is already being graded.',
+  },
+  'run-not-ended': {
+    key: 'admin.errors.evalRunNotEnded',
+    fallback: 'This eval run has not ended yet.',
+  },
+  'not-gradeable': {
+    key: 'admin.errors.evalNotGradeable',
+    fallback: 'There is no finished conversation to grade.',
   },
   'model-unavailable': {
     key: 'admin.errors.evalModelUnavailable',

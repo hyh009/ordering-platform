@@ -8,6 +8,7 @@ import type {
   EvalCartGrade,
   EvalConversationStatus,
   EvalGoal,
+  EvalProblemLevel,
   EvalRuleAction,
   EvalRunStatus,
   EvalStopReason,
@@ -35,6 +36,15 @@ export const EVAL_STATUS_LABELS: Record<
     fallback: 'Interrupted',
   },
   failed: { key: 'admin.aiOrderingEval.status.failed', fallback: 'Failed' },
+};
+
+export const EVAL_PROBLEM_LEVEL_LABELS: Record<EvalProblemLevel, Message> = {
+  small: { key: 'admin.aiOrderingEval.grading.level.small', fallback: 'Small' },
+  medium: {
+    key: 'admin.aiOrderingEval.grading.level.medium',
+    fallback: 'Medium',
+  },
+  large: { key: 'admin.aiOrderingEval.grading.level.large', fallback: 'Large' },
 };
 
 export const EVAL_STOP_REASON_LABELS: Record<EvalStopReason, Message> = {

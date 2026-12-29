@@ -1,10 +1,14 @@
 import type {
   AiOrderingEvalConversationStatus,
+  AiOrderingEvalGradingStatus,
   AiOrderingEvalModelChoice,
+  AiOrderingEvalProblemLevel,
+  AiOrderingEvalProblemSide,
   AiOrderingEvalRunStatus,
   PublicMenuDto,
 } from '@repo/shared';
 import type { AiOrderingPromptPrelude } from '@src/models/aiOrdering/model';
+import type { AiOrderingEvalProblemType } from '@src/modules/aiOrdering/evaluation/conversationGrading/problemTypes';
 import type {
   SimulatorAssistantRunTrace,
   SimulatorCartLine,
@@ -15,8 +19,63 @@ import type {
   SimulatorTraceMessage,
   SimulatorTurnRecord,
   SimulatorUsage,
+  SimulatorUsageTotals,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 import type { AiOrderingTokenUsage } from '@src/modules/aiOrdering/runtime/tokenUsage';
+
+/** One problem a grading lists. */
+export type AiOrderingEvalProblem = {
+  type: string;
+  level?: AiOrderingEvalProblemLevel;
+  who: AiOrderingEvalProblemSide;
+  firstTurn: number;
+  lastTurn: number;
+  reason: string;
+  /** A product id (or `none`), or the kind's label; see the type's scope. */
+  subject?: string;
+};
+
+export type AiOrderingEvalGradeResult = {
+  guestValid: boolean;
+  problems: AiOrderingEvalProblem[];
+};
+
+/** A model's result, with what it was graded by. */
+export type AiOrderingEvalModelGrade = AiOrderingEvalGradeResult & {
+  model: AiOrderingEvalModelChoice;
+  /** A copy of the standard and points as they were. */
+  standard: AiOrderingEvalProblemType[];
+  usage?: AiOrderingTokenUsage;
+  gradedAt: Date;
+};
+
+export type AiOrderingEvalAdminGrade = AiOrderingEvalGradeResult & {
+  updatedByUserId: string;
+  updatedAt: Date;
+};
+
+/** A conversation's gradings. Scores are not stored. */
+export type AiOrderingEvalConversationGrading = {
+  latest?: AiOrderingEvalModelGrade;
+  /** The model's result before `latest`. */
+  previous?: AiOrderingEvalModelGrade;
+  /** When present, the result in use. Grading again leaves it alone. */
+  admin?: AiOrderingEvalAdminGrade;
+  /** The latest attempt, when it failed. */
+  failure?: { error: string; at: Date };
+};
+
+/** The latest grading pass over a run. */
+export type AiOrderingEvalRunGrading = {
+  status: AiOrderingEvalGradingStatus;
+  model: AiOrderingEvalModelChoice;
+  total: number;
+  done: number;
+  failed: number;
+  usage: SimulatorUsageTotals;
+  startedAt: Date;
+  finishedAt?: Date;
+};
 
 /**
  * One batch of simulated conversations against one store.
@@ -46,6 +105,8 @@ export type AiOrderingEvalRunEntity = {
    * the core instructions and the menu on every call.
    */
   promptPreludes: AiOrderingPromptPrelude[];
+  /** Absent until the run is graded for the first time. */
+  grading?: AiOrderingEvalRunGrading;
   rerunOfRunId?: string;
   createdByUserId: string;
   error?: string;
@@ -134,6 +195,7 @@ export type AiOrderingEvalConversationEntity = {
    * `brief` here and referenced by `ref` from the messages.
    */
   simulatorTrace?: AiOrderingEvalGuestTurnTrace[];
+  grading?: AiOrderingEvalConversationGrading;
   error?: string;
   startedAt?: Date;
   finishedAt?: Date;

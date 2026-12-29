@@ -19,6 +19,13 @@ describe('eval run status', () => {
     expect(shouldPollEvalRun({ status: 'finished', counts: counts(0) })).toBe(
       false,
     );
+    expect(
+      shouldPollEvalRun({
+        status: 'finished',
+        counts: counts(0),
+        grading: { status: 'running' },
+      }),
+    ).toBe(true);
   });
 
   it('tells a conversation that never started from one in progress', () => {

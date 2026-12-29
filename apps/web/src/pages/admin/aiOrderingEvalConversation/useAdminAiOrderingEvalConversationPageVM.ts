@@ -16,6 +16,7 @@ import {
 import { languageToLocale } from '@/models/metadata';
 
 import { createAiOrderingEvalConversationPageCommands } from './aiOrderingEvalConversationPage.commands';
+import { useEvalGradeEditor } from './useEvalGradeEditor';
 
 function createContext() {
   const { actions, store } = createEvalConversationDetailRuntime();
@@ -100,9 +101,31 @@ export function useAdminAiOrderingEvalConversationPageVM() {
     };
   }, [conversation, locale, run]);
 
+  const problemTypes = run?.problemTypes ?? [];
+  const editor = useEvalGradeEditor({
+    commands,
+    runId,
+    conversation,
+    problemTypes,
+  });
+  // For the problem form: the run's menu, each product once.
+  const products = useMemo(() => {
+    if (!run) return [];
+
+    const names = buildEvalMenuNames(run.menu, locale);
+    const ids = new Set(
+      run.menu.groups.flatMap((group) => group.products.map(({ id }) => id)),
+    );
+
+    return [...ids].map((id) => ({ id, name: names.product(id) }));
+  }, [locale, run]);
+
   return {
     runId,
     conversation,
+    problemTypes,
+    products,
+    ...editor,
     notice:
       conversation && run
         ? toEvalConversationNotice(conversation.status, run.status)

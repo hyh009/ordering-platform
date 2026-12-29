@@ -12,6 +12,7 @@ vi.mock('@/services/adminAiOrderingEval.service', () => ({
     getRun: vi.fn(),
     cancelRun: vi.fn(),
     rerunRun: vi.fn(),
+    startGrading: vi.fn(),
   },
 }));
 
@@ -49,6 +50,30 @@ describe('the run detail page commands', () => {
     await commands.cancelRun('a', () => true);
 
     expect(service.getRun).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the run again after starting a grading', async () => {
+    const { commands } = setup();
+    await commands.loadRun('a');
+
+    const result = await commands.startGrading('a', () => true);
+
+    expect(result).toMatchObject({ status: 'started' });
+    expect(service.startGrading).toHaveBeenCalledWith('a');
+    expect(service.getRun).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the started grading when the read after it fails', async () => {
+    const { commands, store } = setup();
+    await commands.loadRun('a');
+    service.startGrading.mockResolvedValue({
+      status: 'running',
+    } as EvalRunDetail['grading']);
+    service.getRun.mockRejectedValue(new Error('offline'));
+
+    await commands.startGrading('a', () => true);
+
+    expect(store.getState().run?.grading.status).toBe('running');
   });
 
   it('leaves the run now shown alone when a cancel answers late', async () => {

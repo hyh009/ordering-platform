@@ -24,6 +24,13 @@ export function createEvalConversationDetailActions(
       store.setState({ ...result, error: null, isLoading: false });
     },
 
+    /** A change saved. Dropped once another conversation is shown. */
+    conversationUpdated(conversation: EvalConversationDetail) {
+      if (store.getState().conversation?.id !== conversation.id) return;
+
+      store.setState({ conversation });
+    },
+
     loadFailed(error: string) {
       store.setState({ error, isLoading: false });
     },

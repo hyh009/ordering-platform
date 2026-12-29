@@ -7,6 +7,10 @@ import type { EvalRunMutationCommands } from '@/features/admin/aiOrderingEval/ru
 
 export type AiOrderingEvalRunDetailPageCommands = EvalRunDetailCommands &
   Pick<EvalRunMutationCommands, 'rerunRun'> & {
+    startGrading(
+      runId: string,
+      isStillShown: () => boolean,
+    ): ReturnType<EvalRunMutationCommands['startGrading']>;
     /** `isStillShown` says whether the page still shows this run. */
     cancelRun(
       runId: string,
@@ -24,6 +28,21 @@ export function createAiOrderingEvalRunDetailPageCommands(
     loadRun: detail.loadRun,
     refreshRun: detail.refreshRun,
     rerunRun: mutations.rerunRun,
+
+    async startGrading(runId, isStillShown) {
+      const result = await mutations.startGrading(runId);
+
+      if (!isStillShown()) return result;
+
+      // Shown before the read, which may fail: polling starts from this.
+      if (result.status === 'started') {
+        actions.gradingStarted(runId, result.grading);
+      }
+
+      // Read again either way: a refusal can mean one is already running.
+      await detail.refreshRun(runId);
+      return result;
+    },
 
     async cancelRun(runId, isStillShown) {
       const result = await mutations.cancelRun(runId);
