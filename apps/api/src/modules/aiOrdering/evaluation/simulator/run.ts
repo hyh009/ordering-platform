@@ -17,7 +17,10 @@ import {
   HumanMessage,
   SystemMessage,
 } from '@langchain/core/messages';
-import { renderSimulatorBrief } from '@src/modules/aiOrdering/evaluation/simulator/brief';
+import {
+  oneOffTaskNumber,
+  renderSimulatorBrief,
+} from '@src/modules/aiOrdering/evaluation/simulator/brief';
 import {
   buildProposalCard,
   checkCardAction,
@@ -26,6 +29,10 @@ import {
   SimulatorConversationFull,
   SimulatorDecisionRefused,
 } from '@src/modules/aiOrdering/evaluation/simulator/errors';
+import {
+  diffGoalCart,
+  shownGoalCart,
+} from '@src/modules/aiOrdering/evaluation/simulator/goalDiff';
 import { createSimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
 import { parseSimulatorReply } from '@src/modules/aiOrdering/evaluation/simulator/output';
 import { ownCartLines } from '@src/modules/aiOrdering/evaluation/simulator/ownCart';
@@ -191,6 +198,7 @@ export async function runSimulatedConversation(
   const menu = createSimulatorMenu(options.menu, goal.locale);
   const notesText = SIMULATOR_NOTES[goal.locale];
   const brief = renderSimulatorBrief(goal, menu);
+  const goalCart = shownGoalCart(goal, options.menu);
   const budget =
     goal.maxTurns ?? options.turnBudget ?? SIMULATOR_DEFAULT_TURN_BUDGET;
   const simulatorTimeoutMs =
@@ -206,6 +214,9 @@ export async function runSimulatedConversation(
   let pendingChoices: PendingChoices | null = null;
   /** Names of the products the last reply listed. */
   let listedProducts: string[] | null = null;
+  const taskNumber = oneOffTaskNumber(goal);
+  /** What the last used reply with a note wrote; a new note replaces the old. */
+  let guestNotes: string[] = [];
   let assistantRuns = 0;
   let stopReason: SimulatorStopReason = 'done';
   let stopDetail: string | undefined;
@@ -366,6 +377,10 @@ export async function runSimulatedConversation(
       transcript,
       cart,
       pending: waitingOn(card),
+      ...(goalCart ? { goalDiff: diffGoalCart(goalCart, cart, menu) } : {}),
+      ...(taskNumber
+        ? { oneOffTask: { number: taskNumber, notes: guestNotes } }
+        : {}),
     });
     const messages: BaseMessage[] = [
       new SystemMessage(brief),
@@ -489,6 +504,7 @@ export async function runSimulatedConversation(
       currentCard(),
     );
     events.push({ type: 'simulator', raw, reply, attempts, durationMs });
+    guestNotes = reply.notes ?? guestNotes;
 
     if (press && proposal) {
       transcript.push({ who: 'guest', text: press.line });

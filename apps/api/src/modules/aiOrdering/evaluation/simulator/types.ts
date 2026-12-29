@@ -31,8 +31,9 @@ export type SimulatorGoalStep = {
   kind: SimulatorStepKind;
   /**
    * The guest's own cart once this step is done, counting every step before it.
-   * For grading the final cart. Never shown to the simulator, and code does
-   * not use it to decide proposals: the guest does.
+   * For grading the final cart, and for some goals the turn prompt says how
+   * the guest's cart differs from it (goalDiff.ts). Code does not use it to
+   * decide proposals: the guest does.
    */
   expectedCart?: SimulatorExpectedLine[];
 };
@@ -244,6 +245,8 @@ export type SimulatorReply = {
   submits?: boolean;
   /** Present when the reply held a card marker. */
   card?: SimulatorCardAction;
+  /** The `[NOTE]` lines, the guest's notes to itself. Never sent. */
+  notes?: string[];
 };
 
 /** A cart line the guest owns, as the record stores it. */

@@ -363,6 +363,11 @@ export type AiOrderingEvalTurnEventDto =
           picks: { item: string; choice: string; option: string }[];
           malformedPicks: string[];
         };
+        /**
+         * The guest's notes to itself, never sent to the assistant. Absent
+         * when it wrote none.
+         */
+        notes?: string[];
       };
       attempts: number;
       durationMs: number;

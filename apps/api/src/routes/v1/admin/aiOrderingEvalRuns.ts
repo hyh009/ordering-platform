@@ -331,6 +331,11 @@ router.use(requireAuth, requireSuperAdmin());
  *                       type: array
  *                       items:
  *                         type: string
+ *                 notes:
+ *                   type: array
+ *                   description: The guest's notes to itself, never sent to the assistant.
+ *                   items:
+ *                     type: string
  *             attempts:
  *               type: integer
  *             durationMs:

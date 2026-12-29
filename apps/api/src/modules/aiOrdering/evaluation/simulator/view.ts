@@ -10,6 +10,10 @@
  *
  * The labels and markers of a card or question appear only while it is waiting:
  * a marker the guest reads is a marker it writes. Past ones are plain records.
+ *
+ * For a sampled goal that ends in an order, the prompt also says how the cart
+ * differs from it, worked out by code (goalDiff.ts). For a goal with a
+ * one-off task, it shows the guest the last note it wrote to itself.
  */
 
 import type { AiOrderingResponse, SupportedLocale } from '@repo/shared';
@@ -18,6 +22,7 @@ import type {
   CardProblemKind,
   ProposalCard,
 } from '@src/modules/aiOrdering/evaluation/simulator/card';
+import type { GoalDiffLine } from '@src/modules/aiOrdering/evaluation/simulator/goalDiff';
 import type { SimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
 import type {
   SimulatorCartLine,
@@ -75,9 +80,28 @@ const LABELS = {
     recordSeparator: '；',
     history: '之前的對話：',
     noHistory: '（還沒開始）',
-    latestReply: '此輪你需回覆的內容：',
+    // Says who spoke: read as "what to reply", the guest copies it.
+    latestReply: '此輪助理的回覆，接著你要扮演顧客回覆這則訊息：',
     cart: '目前的購物車：',
     emptyCart: '（空的）',
+    goalDiff: '目前的購物車離目標還差：',
+    goalDiffAfterTask: (task: number) =>
+      `離最後要買的還差（第 ${task} 項先做完）：`,
+    noGoalDiff: '（沒有，都對了）',
+    notes: '你的筆記：',
+    noNotes: '（還沒有）',
+    missing: (item: string, quantity: number) =>
+      `- 還沒加：${item} x${quantity}`,
+    wrongQuantity: (item: string, wanted: number, have: number) =>
+      `- 數量不對：${item} 要 ${wanted}，現在 ${have}`,
+    wrongOption: (
+      item: string,
+      modifier: string,
+      wanted: string,
+      have: string,
+    ) => `- 選項不對：${item} 的 ${modifier} 要 ${wanted}，現在 ${have}`,
+    extra: (item: string, quantity: number) =>
+      `- 不該有的：${item} x${quantity}`,
     accepted: (items: string) => `（接受了提案卡：${items}）`,
     acceptedItem: {
       add_item: '加入',
@@ -122,9 +146,29 @@ const LABELS = {
     recordSeparator: '; ',
     history: 'Earlier conversation:',
     noHistory: '(not started yet)',
-    latestReply: 'What you need to reply to this turn:',
+    latestReply:
+      "The assistant's reply this turn; next, answer this message as the customer:",
     cart: 'Current cart:',
     emptyCart: '(empty)',
+    goalDiff: 'How the current cart still differs from your goal:',
+    goalDiffAfterTask: (task: number) =>
+      `Still missing for what you buy in the end (finish step ${task} first):`,
+    noGoalDiff: '(nothing, it is all correct)',
+    notes: 'Your notes:',
+    noNotes: '(none yet)',
+    missing: (item: string, quantity: number) =>
+      `- not added yet: ${item} x${quantity}`,
+    wrongQuantity: (item: string, wanted: number, have: number) =>
+      `- wrong quantity: ${item} should be ${wanted}, now ${have}`,
+    wrongOption: (
+      item: string,
+      modifier: string,
+      wanted: string,
+      have: string,
+    ) =>
+      `- wrong option: ${modifier} of ${item} should be ${wanted}, now ${have}`,
+    extra: (item: string, quantity: number) =>
+      `- should not be there: ${item} x${quantity}`,
     accepted: (items: string) => `(accepted the proposal card: ${items})`,
     acceptedItem: {
       add_item: 'add',
@@ -374,16 +418,59 @@ function renderClosingLine(
   return started ? undefined : labels.closingFirst;
 }
 
+/** A product's name with its options in brackets. */
+function renderCartItem(
+  productId: string,
+  optionIds: string[],
+  menu: SimulatorMenu,
+): string {
+  const options = optionIds.map((id) => menu.optionName(id));
+  const suffix = options.length ? `（${options.join('、')}）` : '';
+
+  return `${menu.productName(productId)}${suffix}`;
+}
+
 export function renderCartLines(
   lines: SimulatorCartLine[],
   menu: SimulatorMenu,
 ): string[] {
-  return lines.map((line) => {
-    const options = line.optionIds.map((id) => menu.optionName(id));
-    const suffix = options.length ? `（${options.join('、')}）` : '';
+  return lines.map(
+    (line) =>
+      `- ${renderCartItem(line.productId, line.optionIds, menu)} x${line.quantity}`,
+  );
+}
 
-    return `- ${menu.productName(line.productId)}${suffix} x${line.quantity}`;
-  });
+/**
+ * One line of the difference from the goal. Options are left off a product's
+ * name, except to tell its lines apart and on a line that should not be there.
+ * A missing item's options stay unsaid: some guests wait to be asked.
+ */
+function renderGoalDiffLine(line: GoalDiffLine, menu: SimulatorMenu): string {
+  const labels = LABELS[menu.locale];
+  const item = renderCartItem(
+    line.productId,
+    line.sharedProduct || line.kind === 'extra' ? line.optionIds : [],
+    menu,
+  );
+  const names = (optionIds: string[]) =>
+    optionIds.map((id) => menu.optionName(id)).join(labels.listSeparator) ||
+    labels.none;
+
+  switch (line.kind) {
+    case 'missing':
+      return labels.missing(item, line.quantity);
+    case 'extra':
+      return labels.extra(item, line.quantity);
+    case 'quantity':
+      return labels.wrongQuantity(item, line.wanted, line.have);
+    case 'option':
+      return labels.wrongOption(
+        item,
+        menu.modifierName(line.modifierId),
+        names(line.wantedOptionIds),
+        names(line.haveOptionIds),
+      );
+  }
 }
 
 export function renderSimulatorPrompt(input: {
@@ -391,6 +478,13 @@ export function renderSimulatorPrompt(input: {
   transcript: SimulatorTranscriptEntry[];
   cart: SimulatorCartLine[];
   pending: SimulatorPending;
+  /** Absent for a goal whose prompt shows no difference. */
+  goalDiff?: GoalDiffLine[];
+  /**
+   * Exactly for a goal with a one-off task: its number in the brief, and the
+   * guest's current note. It also changes the difference's header.
+   */
+  oneOffTask?: { number: number; notes: string[] };
 }): string {
   const labels = LABELS[input.menu.locale];
   const lines: string[] = [labels.history];
@@ -418,6 +512,30 @@ export function renderSimulatorPrompt(input: {
   lines.push('', labels.cart);
   const cartLines = renderCartLines(input.cart, input.menu);
   lines.push(...(cartLines.length ? cartLines : [labels.emptyCart]));
+
+  if (input.goalDiff) {
+    const diffLines = input.goalDiff.map((line) =>
+      renderGoalDiffLine(line, input.menu),
+    );
+
+    lines.push(
+      '',
+      input.oneOffTask
+        ? labels.goalDiffAfterTask(input.oneOffTask.number)
+        : labels.goalDiff,
+      ...(diffLines.length ? diffLines : [labels.noGoalDiff]),
+    );
+  }
+
+  if (input.oneOffTask) {
+    const { notes } = input.oneOffTask;
+
+    lines.push(
+      '',
+      labels.notes,
+      ...(notes.length ? notes.map((note) => `- ${note}`) : [labels.noNotes]),
+    );
+  }
 
   if (latestReply) {
     const waiting = renderPending(input.pending, input.menu);

@@ -18,6 +18,7 @@ import {
   runSimulatedConversation,
   SimulatorDecisionRefused,
 } from '../src/modules/aiOrdering/evaluation/simulator/index.js';
+import { parseSimulatorReply } from '../src/modules/aiOrdering/evaluation/simulator/output.js';
 import {
   renderCardProblem,
   SIMULATOR_NOTES,
@@ -281,7 +282,7 @@ describe('AI ordering user simulator', () => {
 
       // Pending: the card sits under the reply and carries the items.
       expect(turnPrompt(guest.seen[1]!)).toContain(
-        '此輪你需回覆的內容：\n幫你準備好了\n[提案卡]\n- 白飯：prod-rice',
+        '此輪助理的回覆，接著你要扮演顧客回覆這則訊息：\n幫你準備好了\n[提案卡]\n- 白飯：prod-rice',
       );
       // Settled: the card is gone, and the accept line says what it was.
       const prompt = turnPrompt(guest.seen[2]!);
@@ -1255,12 +1256,16 @@ describe('AI ordering user simulator', () => {
       await run(goal(), guest, assistant);
 
       const now = turnPrompt(guest.seen[1]!);
-      expect(now).toContain('此輪你需回覆的內容：\n有這些\n[商品清單] ');
+      expect(now).toContain(
+        '此輪助理的回覆，接著你要扮演顧客回覆這則訊息：\n有這些\n[商品清單] ',
+      );
       // The reply being answered is not in the history as well.
       expect(now).not.toContain('助理: 有這些');
       const later = turnPrompt(guest.seen[2]!);
       expect(later).toContain('助理: 有這些\n（列了商品：');
-      expect(later).toContain('此輪你需回覆的內容：\n好的');
+      expect(later).toContain(
+        '此輪助理的回覆，接著你要扮演顧客回覆這則訊息：\n好的',
+      );
       expect(later).toContain('（列了商品：');
       expect(later).not.toContain('[商品清單]');
     });
@@ -1342,6 +1347,283 @@ describe('AI ordering user simulator', () => {
         expect(prompt).not.toContain('布丁');
         expect(prompt).not.toContain('opt-');
       }
+    });
+
+    describe('the difference from the goal', () => {
+      const HEADER = '目前的購物車離目標還差：';
+      const expectedCart = [
+        { productId: 'prod-rice', quantity: 2 },
+        {
+          productId: 'prod-beef-noodle',
+          quantity: 1,
+          optionIds: ['opt-spice-mild'],
+        },
+      ];
+      const sampled = (overrides: Partial<SimulatorGoal> = {}) =>
+        goal({
+          source: 'sampled',
+          steps: [{ text: '點餐', kind: 'order', expectedCart }],
+          ...overrides,
+        });
+
+      const promptsFor = async (
+        goalInput: SimulatorGoal,
+        operations: AiOrderingOperation[],
+      ) => {
+        const guest = scriptedGuest(['點餐', leave()]);
+
+        await run(
+          goalInput,
+          guest,
+          fakeAssistant([proposal('p1', operations, false)]),
+        );
+
+        return guest.seen.map(turnPrompt);
+      };
+
+      it('follows the cart, turn by turn', async () => {
+        const [before, after] = await promptsFor(sampled(), [
+          addOp('op1', 'prod-rice'),
+          addOp('op2', 'prod-fried-chicken'),
+        ]);
+
+        expect(before).toContain(
+          `（空的）\n\n${HEADER}\n- 還沒加：白飯 x2\n- 還沒加：牛肉麵 x1\n\n`,
+        );
+        expect(after).toContain(
+          `${HEADER}\n- 數量不對：白飯 要 2，現在 1\n- 還沒加：牛肉麵 x1\n- 不該有的：香雞排 x1\n\n此輪助理的回覆，接著你要扮演顧客回覆這則訊息：`,
+        );
+      });
+
+      it('says which option is wrong', async () => {
+        const [, after] = await promptsFor(sampled(), [
+          addOp('op1', 'prod-rice', [], 2),
+          addOp('op2', 'prod-beef-noodle', ['opt-spice-none']),
+        ]);
+
+        expect(after).toContain(
+          `${HEADER}\n- 選項不對：牛肉麵 的 辣度 要 小辣，現在 不辣\n\n`,
+        );
+      });
+
+      it('tells two lines of one product apart by their options', async () => {
+        const tea = (sugar: string) => ({
+          productId: 'prod-black-tea',
+          quantity: 1,
+          optionIds: ['opt-ice-normal', sugar],
+        });
+        const [before] = await promptsFor(
+          sampled({
+            steps: [
+              {
+                text: '點兩杯紅茶',
+                kind: 'order',
+                expectedCart: [tea('opt-sugar-half'), tea('opt-sugar-free')],
+              },
+            ],
+          }),
+          [],
+        );
+
+        expect(before).toContain('- 還沒加：紅茶（正常冰、半糖） x1');
+        expect(before).toContain('- 還沒加：紅茶（正常冰、無糖） x1');
+      });
+
+      it('says when nothing differs', async () => {
+        const [, after] = await promptsFor(sampled(), [
+          addOp('op1', 'prod-rice', [], 2),
+          addOp('op2', 'prod-beef-noodle', ['opt-spice-mild']),
+        ]);
+
+        expect(after).toContain(`${HEADER}\n（沒有，都對了）\n\n`);
+      });
+
+      it('is written in the goal language', async () => {
+        const guest = scriptedGuest([leave()]);
+
+        await run(
+          sampled({ locale: 'en' }),
+          guest,
+          fakeAssistant([message('ok')]),
+        );
+
+        expect(guest.seen[0]).toContain(
+          'How the current cart still differs from your goal:\n- not added yet: Steamed rice x2\n- not added yet: Beef noodle soup x1\n\n',
+        );
+      });
+
+      const step = { text: '點餐', kind: 'order' as const, expectedCart };
+
+      it.each([
+        ['a pinned goal', { source: 'pinned' as const }],
+        ['a sold-out goal', { endType: 'sold_out' as const }],
+        ['an abandoning goal', { endType: 'abandon' as const }],
+        ['a question goal', { endType: 'question' as const }],
+        [
+          'a goal with no known cart',
+          { steps: [{ text: '點餐', kind: 'order' as const }] },
+        ],
+      ])('is absent for %s', async (_name, overrides) => {
+        const prompts = await promptsFor(sampled(overrides), [
+          addOp('op1', 'prod-rice'),
+        ]);
+
+        expect(prompts).toHaveLength(2);
+        expect(prompts.join('\n')).not.toContain(HEADER);
+      });
+
+      it('is headed as what is left after the steps along the way', async () => {
+        const [before] = await promptsFor(
+          sampled({ steps: [step, { ...step, kind: 'landmine' }] }),
+          [],
+        );
+
+        expect(before).toContain(
+          '離最後要買的還差（第 2 項先做完）：\n- 還沒加：白飯 x2\n- 還沒加：牛肉麵 x1\n\n',
+        );
+        expect(before).not.toContain(HEADER);
+      });
+    });
+
+    describe("the guest's notes", () => {
+      // The number is the task's own in the list of steps.
+      const NOTE_LINE = '- 第 2 項的一次性任務做到一半時，在回覆最後加一行筆記';
+      const landmineGoal = (overrides: Partial<SimulatorGoal> = {}) =>
+        goal({
+          steps: [
+            { text: '點一碗白飯', kind: 'order', expectedCart: riceExpected },
+            {
+              text: '再加一份，然後請助理少一份',
+              kind: 'landmine',
+              expectedCart: riceExpected,
+            },
+          ],
+          ...overrides,
+        });
+
+      it('is taught only for a goal with a step along the way', async () => {
+        const briefFor = async (goalInput: SimulatorGoal) =>
+          (
+            await run(
+              goalInput,
+              scriptedGuest([leave()]),
+              fakeAssistant([message('好的')]),
+            )
+          ).brief;
+
+        for (const endType of ['complete', 'abandon'] as const) {
+          expect(await briefFor(landmineGoal({ endType }))).toContain(
+            NOTE_LINE,
+          );
+        }
+
+        expect(await briefFor(riceGoal())).not.toContain('[NOTE]');
+      });
+
+      it('shows the last note until a new one replaces it, and never sends it', async () => {
+        const guest = scriptedGuest([
+          '再一碗白飯\n[NOTE] 已請助理再加一份',
+          '有湯嗎',
+          '少一碗\n[NOTE] 第 2 項做完了',
+          leave(),
+        ]);
+        const assistant = fakeAssistant([
+          message('好的'),
+          message('沒有'),
+          message('好的'),
+        ]);
+
+        const record = await run(landmineGoal(), guest, assistant);
+        const [first, second, third, fourth] = guest.seen.map(turnPrompt);
+
+        expect(first).toContain('\n\n你的筆記：\n（還沒有）');
+        expect(second).toContain(
+          '（空的）\n\n你的筆記：\n- 已請助理再加一份\n\n此輪助理的回覆，接著你要扮演顧客回覆這則訊息：',
+        );
+        expect(second).toContain('你: 再一碗白飯\n');
+        // A turn without a note keeps the one there is.
+        expect(third).toContain('你的筆記：\n- 已請助理再加一份\n\n');
+        expect(fourth).toContain('你的筆記：\n- 第 2 項做完了\n\n');
+        expect(assistant.sent).toEqual([
+          { message: '再一碗白飯' },
+          { message: '有湯嗎' },
+          { message: '少一碗' },
+        ]);
+        expect(
+          record.turns.map(({ events }) =>
+            events[0]?.type === 'simulator' ? events[0].reply.notes : null,
+          ),
+        ).toEqual([
+          ['已請助理再加一份'],
+          undefined,
+          ['第 2 項做完了'],
+          undefined,
+        ]);
+      });
+
+      it('does not keep the note of a reply that was asked again', async () => {
+        const guest = scriptedGuest([
+          '[NOTE] 沒送出的筆記',
+          '一碗白飯',
+          leave(),
+        ]);
+
+        await run(landmineGoal(), guest, fakeAssistant([message('好的')]));
+
+        expect(turnPrompt(guest.seen.at(-1)!)).toContain(
+          '你的筆記：\n（還沒有）',
+        );
+      });
+
+      it('is taken out, and not shown back, for any other goal', async () => {
+        const guest = scriptedGuest(['一碗白飯 [NOTE] 記一下', leave()]);
+        const assistant = fakeAssistant([message('好的')]);
+
+        await run(riceGoal(), guest, assistant);
+
+        expect(assistant.sent).toEqual([{ message: '一碗白飯' }]);
+        expect(turnPrompt(guest.seen[1]!)).not.toContain('筆記');
+      });
+    });
+
+    describe('reading a note', () => {
+      const read = (raw: string) => parseSimulatorReply(raw);
+
+      it('is an empty reply when it is all there is', () => {
+        expect(read('[NOTE] 已加')).toEqual({
+          ok: false,
+          error: 'empty reply',
+        });
+      });
+
+      it.each([
+        ['[ACCEPT]\n[NOTE] 已加', { leaves: false }],
+        ['[SUBMIT]\n[note] 已加', { leaves: true, submits: true }],
+      ])('is kept beside a marker: %s', (raw, expected) => {
+        expect(read(raw)).toMatchObject({
+          ok: true,
+          reply: { message: '', notes: ['已加'], ...expected },
+        });
+      });
+
+      it('takes a marker inside it as words', () => {
+        const parsed = read('好 [NOTE] 之後回 [SUBMIT] [ACCEPT] [END]');
+
+        expect(parsed).toEqual({
+          ok: true,
+          reply: {
+            message: '好',
+            leaves: false,
+            notes: ['之後回 [SUBMIT] [ACCEPT] [END]'],
+          },
+        });
+      });
+
+      it('gives one note per line and skips empty ones', () => {
+        expect(read('[NOTE] 一\n好\n[NOTE]\n[NOTE] 二')).toMatchObject({
+          reply: { message: '好', notes: ['一', '二'] },
+        });
+      });
     });
 
     it('shows the guest its own cart by name', async () => {

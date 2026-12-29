@@ -10,11 +10,9 @@ import {
   compactAiOrderingEvalTrace,
   emptyAiOrderingEvalStatusCounts,
 } from '@src/models/aiOrderingEval/model';
-import {
-  expectedFinalCart,
-  gradeFinalCart,
-} from '@src/modules/aiOrdering/evaluation/grading';
+import { gradeFinalCart } from '@src/modules/aiOrdering/evaluation/grading';
 import { runSimulatedConversation } from '@src/modules/aiOrdering/evaluation/simulator';
+import { expectedFinalCart } from '@src/modules/aiOrdering/evaluation/simulator/expectedCart';
 import {
   aiOrderingEvalConversationRepository,
   aiOrderingEvalRunRepository,

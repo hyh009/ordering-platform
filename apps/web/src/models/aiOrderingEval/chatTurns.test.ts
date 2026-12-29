@@ -246,6 +246,49 @@ describe('toEvalChatTurns', () => {
     ]);
   });
 
+  it("shows the guest's notes apart from what it wrote, once", () => {
+    const noted = (
+      message: string,
+      notes: string[],
+      extra: Parameters<typeof simulator>[1] = {},
+    ): EvalTurn['events'][number] => {
+      const event = simulator(message, extra);
+
+      return event.type === 'simulator'
+        ? { ...event, reply: { ...event.reply, notes } }
+        : event;
+    };
+    const [sent, left] = toEvalChatTurns(
+      [
+        turn(1, [
+          noted('one tea', ['asked for tea']),
+          {
+            type: 'assistant',
+            message: 'one tea',
+            response: { type: 'message', reply: 'ok' },
+            durationMs: 1,
+          },
+        ]),
+        turn(2, [
+          noted('bye', ['first', 'second'], { leaves: true, submits: true }),
+        ]),
+      ],
+      names,
+    );
+
+    expect(sent?.items).toEqual([
+      { kind: 'guest', text: 'one tea', answered: true },
+      { kind: 'note', text: 'asked for tea' },
+      { kind: 'assistant', response: { type: 'message', reply: 'ok' } },
+    ]);
+    expect(left?.items).toEqual([
+      { kind: 'unsent', text: 'bye' },
+      { kind: 'note', text: 'first' },
+      { kind: 'note', text: 'second' },
+      { kind: 'submit' },
+    ]);
+  });
+
   it('reads an older leave with text as a message left unanswered', () => {
     const [row] = toEvalChatTurns(
       [turn(1, [simulator('bye', { leaves: true })])],

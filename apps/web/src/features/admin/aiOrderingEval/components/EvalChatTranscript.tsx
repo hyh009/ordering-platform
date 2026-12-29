@@ -280,6 +280,17 @@ function ChatItem({
         </p>
       );
 
+    case 'note':
+      return (
+        <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+          {tDefault(
+            'admin.aiOrderingEval.chat.note',
+            "Guest's note (not sent to the assistant)",
+          )}
+          : <span className="whitespace-pre-wrap">{item.text}</span>
+        </p>
+      );
+
     case 'guard':
       return (
         <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">

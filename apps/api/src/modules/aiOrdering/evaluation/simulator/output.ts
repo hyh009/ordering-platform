@@ -20,6 +20,12 @@
  * Text beside [ACCEPT], [SUBMIT] or [END] is not sent to the assistant. There is
  * no marker for turning a card down: a guest who does not accept it writes
  * plain text, as they would to the assistant.
+ *
+ *   [NOTE] text                    a note to itself, to the end of the line
+ *
+ * Only goals with a one-off task are taught the note (brief.ts), but it
+ * is taken out of every reply, so one never reaches the assistant. It is taken
+ * out first: a marker mentioned inside a note does nothing.
  */
 
 import type {
@@ -34,6 +40,7 @@ const EVERY_ENDING_MARKER = /\[(?:SUBMIT|END)\]/gi;
 const ACCEPT_PATTERN = /\[ACCEPT\]/gi;
 const PICK_PATTERN = /\[PICK\b([^\]]*)\]/gi;
 const PICK_SEPARATOR = /\s*[>＞]\s*/;
+const NOTE_PATTERN = /\[NOTE\](.*)/gi;
 /** A speaker label the model sometimes copies from the transcript. */
 const SPEAKER_PREFIX = /^(你|顧客|You|Customer|Guest)\s*[:：]\s*/i;
 
@@ -67,10 +74,14 @@ function readCard(raw: string): SimulatorCardAction | undefined {
 }
 
 export function parseSimulatorReply(raw: string): SimulatorReplyParse {
-  const submits = HAS_SUBMIT_MARKER.test(raw);
-  const leaves = submits || HAS_END_MARKER.test(raw);
-  const card = readCard(raw);
-  const message = raw
+  const notes = [...raw.matchAll(NOTE_PATTERN)]
+    .map((match) => match[1]!.trim())
+    .filter(Boolean);
+  const said = raw.replace(NOTE_PATTERN, ' ');
+  const submits = HAS_SUBMIT_MARKER.test(said);
+  const leaves = submits || HAS_END_MARKER.test(said);
+  const card = readCard(said);
+  const message = said
     .replace(EVERY_ENDING_MARKER, ' ')
     .replace(ACCEPT_PATTERN, ' ')
     .replace(PICK_PATTERN, ' ')
@@ -89,6 +100,7 @@ export function parseSimulatorReply(raw: string): SimulatorReplyParse {
       leaves,
       ...(leaves ? { submits } : {}),
       ...(card ? { card } : {}),
+      ...(notes.length ? { notes } : {}),
     },
   };
 }

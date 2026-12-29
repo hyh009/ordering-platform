@@ -41,13 +41,13 @@ export const STEP_TEMPLATES: Record<SupportedLocale, StepTemplates> = {
   'zh-TW': {
     list: (items, continued) =>
       `最後要買的${continued ? '還有' : '是'}：${items.map(zhListLine).join('')}`,
-    instruction: (text) => `過程中：${text}`,
+    instruction: (text) => `點餐途中的一次性任務：${text}`,
     soldOut: (item) => `想點 ${zhItem(item)}，賣完就算了`,
   },
   en: {
     list: (items, continued) =>
       `${continued ? 'You also want to end up with' : 'What you want to end up with'}:${items.map(enListLine).join('')}`,
-    instruction: (text) => `Along the way: ${text}`,
+    instruction: (text) => `One-off task while ordering: ${text}`,
     soldOut: (item) =>
       `You would like ${enItem(item)}; if it is sold out, let it go`,
   },

@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { goal } from './fixtures/aiOrderingSimulator.js';
 import { AI_ORDERING_MENU_FIXTURE } from '../src/modules/aiOrdering/evaluation/fixture.js';
-import {
-  expectedFinalCart,
-  gradeFinalCart,
-} from '../src/modules/aiOrdering/evaluation/grading.js';
+import { gradeFinalCart } from '../src/modules/aiOrdering/evaluation/grading.js';
+import { expectedFinalCart } from '../src/modules/aiOrdering/evaluation/simulator/expectedCart.js';
 
 import type {
   SimulatorCartLine,
