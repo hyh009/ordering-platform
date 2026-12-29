@@ -18,6 +18,8 @@ import { ErrorState } from '@/shared/components/ErrorState';
 import { LoadingState } from '@/shared/components/LoadingState';
 import { Button } from '@/shared/components/ui/button';
 
+import { EvalGradeCard } from './EvalGradeCard';
+import { EvalProblemFormModal } from './EvalProblemFormModal';
 import { useAdminAiOrderingEvalConversationPageVM } from './useAdminAiOrderingEvalConversationPageVM';
 
 export function AdminAiOrderingEvalConversationPage() {
@@ -111,6 +113,33 @@ export function AdminAiOrderingEvalConversationPage() {
           </p>
         ) : null}
       </div>
+
+      {vm.notice === 'in_progress' ? null : (
+        <EvalGradeCard
+          grading={conversation.grading}
+          isSaving={vm.isSavingGrade}
+          names={view.names}
+          problemTypes={vm.problemTypes}
+          onAdd={() => {
+            vm.openProblem(null);
+          }}
+          onBackToModel={() => void vm.backToModel()}
+          onDelete={(index) => void vm.deleteProblem(index)}
+          onEdit={vm.openProblem}
+          onToggleGuestValid={() => void vm.toggleGuestValid()}
+        />
+      )}
+      {vm.editingProblem ? (
+        <EvalProblemFormModal
+          form={vm.problemForm}
+          isNew={vm.editingProblem.isNew}
+          isSaving={vm.isSavingGrade}
+          problemTypes={vm.problemTypes}
+          products={vm.products}
+          onClose={vm.closeProblem}
+          onSave={vm.saveProblem}
+        />
+      ) : null}
 
       {/* Usage is written at the end: until then there is nothing to say. */}
       {conversation.usage || vm.notice !== 'in_progress' ? (

@@ -45,6 +45,10 @@ export const ADMIN_FAILURE_PRESENTATION: Record<
   'user-disabled': { action: 'inline', load: 'page' },
   // Cancel on a run that stopped on its own: no form to host it.
   'run-not-active': { action: 'toast', load: 'page' },
+  // Refusals of the grading button, which has no form either.
+  'run-not-ended': { action: 'toast', load: 'page' },
+  'grading-active': { action: 'toast', load: 'page' },
+  'not-gradeable': { action: 'toast', load: 'page' },
   'model-unavailable': { action: 'inline', load: 'page' },
   'read-only': { action: 'inline', load: 'page' },
   'rule-in-use': { action: 'modal', load: 'page' },

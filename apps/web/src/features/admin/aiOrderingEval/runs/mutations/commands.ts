@@ -6,7 +6,10 @@ import {
   type AdminCommandFailure,
 } from '@/services/utils/adminApiError';
 
-import type { StartAiOrderingEvalRunRequest } from '@/models/aiOrderingEval';
+import type {
+  EvalRunGrading,
+  StartAiOrderingEvalRunRequest,
+} from '@/models/aiOrderingEval';
 
 export type StartEvalRunResult =
   | { status: 'started'; runId: string }
@@ -18,6 +21,11 @@ export type EvalRunMutationCommands = {
     runId: string,
   ): Promise<{ status: 'cancelled' } | AdminCommandFailure>;
   rerunRun(runId: string): Promise<StartEvalRunResult>;
+  startGrading(
+    runId: string,
+  ): Promise<
+    { status: 'started'; grading: EvalRunGrading } | AdminCommandFailure
+  >;
 };
 
 export function createEvalRunMutationCommands(): EvalRunMutationCommands {
@@ -40,6 +48,16 @@ export function createEvalRunMutationCommands(): EvalRunMutationCommands {
       try {
         await adminAiOrderingEvalService.cancelRun(runId);
         return { status: 'cancelled' };
+      } catch (error) {
+        return mapAdminApiError(error);
+      }
+    },
+
+    async startGrading(runId) {
+      try {
+        const grading = await adminAiOrderingEvalService.startGrading(runId);
+
+        return { status: 'started', grading };
       } catch (error) {
         return mapAdminApiError(error);
       }

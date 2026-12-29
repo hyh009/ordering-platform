@@ -1,6 +1,10 @@
 /** What a run's or a conversation's status means for the pages that show it. */
 
-import type { EvalConversationStatus, EvalRunStatus } from './types';
+import type {
+  EvalConversationStatus,
+  EvalRunGrading,
+  EvalRunStatus,
+} from './types';
 
 /** Not ended yet. An active run can still be cancelled. */
 export function isEvalStatusActive(
@@ -11,13 +15,16 @@ export function isEvalStatusActive(
 
 /**
  * Whether reading the run again can show something new. A cancelled run is
- * still closing the conversation that was in progress.
+ * still closing the conversation that was in progress, and an ended one may be
+ * being graded.
  */
 export function shouldPollEvalRun(run: {
   status: EvalRunStatus;
   counts: { running: number };
+  grading?: Pick<EvalRunGrading, 'status'>;
 }): boolean {
   return (
+    run.grading?.status === 'running' ||
     isEvalStatusActive(run.status) ||
     (run.status === 'cancelled' && run.counts.running > 0)
   );

@@ -12,6 +12,7 @@ import type {
   EvalModels,
   EvalRule,
   EvalRunDetail,
+  EvalRunGrading,
   EvalRunSummary,
   GenerateAiOrderingEvalGoalsRequest,
   GenerateAiOrderingEvalGoalsSuccessResponse,
@@ -21,8 +22,10 @@ import type {
   ListAiOrderingEvalModelsSuccessResponse,
   ListAiOrderingEvalRulesSuccessResponse,
   ListAiOrderingEvalRunsSuccessResponse,
+  SaveAiOrderingEvalGradeRequest,
   SaveAiOrderingEvalGroupRequest,
   SaveAiOrderingEvalGroupSuccessResponse,
+  StartAiOrderingEvalGradingSuccessResponse,
   SaveAiOrderingEvalRuleRequest,
   SaveAiOrderingEvalRuleSuccessResponse,
   StartAiOrderingEvalRunRequest,
@@ -115,6 +118,48 @@ export const adminAiOrderingEvalService = {
     const response =
       await apiJson<GetAiOrderingEvalConversationSuccessResponse>(
         adminAiOrderingEvalPaths.conversation(runId, conversationId),
+      );
+
+    return aiOrderingEvalModel.deserializeConversationDetail(
+      response.data.conversation,
+    );
+  },
+
+  /** Progress is read with the run. */
+  async startGrading(runId: string): Promise<EvalRunGrading> {
+    const response = await apiJson<StartAiOrderingEvalGradingSuccessResponse>(
+      adminAiOrderingEvalPaths.grading(runId),
+      { method: 'POST' },
+    );
+
+    return response.data.grading;
+  },
+
+  async saveGrade(
+    runId: string,
+    conversationId: string,
+    request: SaveAiOrderingEvalGradeRequest,
+  ): Promise<EvalConversationDetail> {
+    const response =
+      await apiJson<GetAiOrderingEvalConversationSuccessResponse>(
+        adminAiOrderingEvalPaths.conversationGrading(runId, conversationId),
+        { body: JSON.stringify(request), method: 'PUT' },
+      );
+
+    return aiOrderingEvalModel.deserializeConversationDetail(
+      response.data.conversation,
+    );
+  },
+
+  /** Back to the model's result. */
+  async clearGrade(
+    runId: string,
+    conversationId: string,
+  ): Promise<EvalConversationDetail> {
+    const response =
+      await apiJson<GetAiOrderingEvalConversationSuccessResponse>(
+        adminAiOrderingEvalPaths.conversationGrading(runId, conversationId),
+        { method: 'DELETE' },
       );
 
     return aiOrderingEvalModel.deserializeConversationDetail(

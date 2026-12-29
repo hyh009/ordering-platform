@@ -19,10 +19,12 @@ import { Breadcrumb } from '@/shared/components/Breadcrumb';
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable';
 import { ErrorState } from '@/shared/components/ErrorState';
 import { LoadingState } from '@/shared/components/LoadingState';
+import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { buttonVariants } from '@/shared/components/ui/buttonVariants';
 import { Checkbox } from '@/shared/components/ui/checkbox';
 
+import { EvalGradingCard } from './EvalGradingCard';
 import { useAdminAiOrderingEvalRunDetailPageVM } from './useAdminAiOrderingEvalRunDetailPageVM';
 
 type ConversationRow = ReturnType<
@@ -136,6 +138,47 @@ export function AdminAiOrderingEvalRunDetailPage() {
       render: ({ conversation }) => (
         <EvalCartResultBadge grade={conversation.cartGrade} />
       ),
+    },
+    {
+      key: 'score',
+      header: tDefault('admin.aiOrderingEval.grading.scoreColumn', 'Score'),
+      cellClassName: 'py-3 whitespace-nowrap',
+      render: ({ conversation }) => {
+        const { grading } = conversation;
+
+        if (grading.status === 'failed') {
+          return (
+            <span className="text-destructive" title={grading.error}>
+              {tDefault(
+                'admin.aiOrderingEval.grading.failedShort',
+                'Grading failed',
+              )}
+            </span>
+          );
+        }
+
+        if (grading.status !== 'graded') {
+          return (
+            <span className="text-muted-foreground">
+              {tDefault(
+                'admin.aiOrderingEval.grading.notGradedShort',
+                'Not graded',
+              )}
+            </span>
+          );
+        }
+
+        return grading.guestValid ? (
+          <span className="font-medium">{grading.score}</span>
+        ) : (
+          <Badge variant="secondary">
+            {tDefault(
+              'admin.aiOrderingEval.grading.invalidTest',
+              'Invalid test',
+            )}
+          </Badge>
+        );
+      },
     },
     {
       key: 'assistantCost',
@@ -258,6 +301,13 @@ export function AdminAiOrderingEvalRunDetailPage() {
           {run.error}
         </p>
       ) : null}
+
+      <EvalGradingCard
+        canStart={!vm.isActive}
+        grading={run.grading}
+        isStarting={vm.isStartingGrading}
+        onStart={() => void vm.startGrading()}
+      />
 
       <EvalCartMatchCard rate={vm.cartMatchRate} />
 

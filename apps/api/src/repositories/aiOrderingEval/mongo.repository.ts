@@ -29,6 +29,7 @@ const runEntityKeys = [
   'goals',
   'menu',
   'promptPreludes',
+  'grading',
   'rerunOfRunId',
   'createdByUserId',
   'error',
@@ -60,6 +61,7 @@ const conversationEntityKeys = [
   'usage',
   'trace',
   'simulatorTrace',
+  'grading',
   'error',
   'startedAt',
   'finishedAt',
@@ -86,6 +88,7 @@ const summaryKeys = [
   'stopDetail',
   'finalOwnCart',
   'usage',
+  'grading',
   'error',
   'startedAt',
   'finishedAt',
@@ -203,6 +206,43 @@ export const aiOrderingEvalRunMongoRepository: AiOrderingEvalRunRepository = {
     }
 
     return ids;
+  },
+
+  async startGrading(runId, grading) {
+    const result = await AiOrderingEvalRunMongoModel.updateOne(
+      { id: runId, 'grading.status': { $ne: 'running' } },
+      { $set: { grading } },
+    );
+
+    return result.matchedCount === 1;
+  },
+
+  async updateGrading(runId, grading) {
+    const result = await AiOrderingEvalRunMongoModel.updateOne(
+      // `startedAt` names the pass: a later one is not written into.
+      {
+        id: runId,
+        'grading.status': 'running',
+        'grading.startedAt': grading.startedAt,
+      },
+      { $set: { grading } },
+    );
+
+    return result.matchedCount === 1;
+  },
+
+  async interruptGrading(now) {
+    const result = await AiOrderingEvalRunMongoModel.updateMany(
+      { 'grading.status': 'running' },
+      {
+        $set: {
+          'grading.status': 'interrupted',
+          'grading.finishedAt': now,
+        },
+      },
+    );
+
+    return result.modifiedCount;
   },
 };
 
@@ -339,6 +379,35 @@ export const aiOrderingEvalConversationMongoRepository: AiOrderingEvalConversati
       await AiOrderingEvalConversationMongoModel.updateMany(
         { runId: { $in: runIds }, status: from },
         { $set: { status: to, finishedAt: at } },
+      );
+    },
+
+    async saveModelGrade(conversationId, latest, previous) {
+      await AiOrderingEvalConversationMongoModel.updateOne(
+        { id: conversationId },
+        {
+          $set: {
+            'grading.latest': latest,
+            ...(previous ? { 'grading.previous': previous } : {}),
+          },
+          $unset: { 'grading.failure': 1 },
+        },
+      );
+    },
+
+    async saveGradeFailure(conversationId, failure) {
+      await AiOrderingEvalConversationMongoModel.updateOne(
+        { id: conversationId },
+        { $set: { 'grading.failure': failure } },
+      );
+    },
+
+    async saveAdminGrade(conversationId, admin) {
+      await AiOrderingEvalConversationMongoModel.updateOne(
+        { id: conversationId },
+        admin
+          ? { $set: { 'grading.admin': admin } }
+          : { $unset: { 'grading.admin': 1 } },
       );
     },
   };

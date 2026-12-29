@@ -48,6 +48,7 @@ function deserializeConversationSummary(
     assistantRuns: dto.assistantRuns,
     turnCount: dto.turnCount,
     cartGrade: dto.cartGrade,
+    grading: dto.grading,
     error: dto.error,
     startedAt: dto.startedAt,
     finishedAt: dto.finishedAt,
@@ -66,6 +67,8 @@ export const aiOrderingEvalModel = {
       promptPreludes: dto.promptPreludes,
       conversations: dto.conversations.map(deserializeConversationSummary),
       usage: dto.usage,
+      grading: dto.grading,
+      problemTypes: dto.problemTypes,
     };
   },
 
@@ -74,6 +77,7 @@ export const aiOrderingEvalModel = {
   ): EvalConversationDetail {
     return {
       ...deserializeConversationSummary(dto),
+      grading: dto.grading,
       goal: dto.goal,
       seed: dto.seed,
       models: dto.models,

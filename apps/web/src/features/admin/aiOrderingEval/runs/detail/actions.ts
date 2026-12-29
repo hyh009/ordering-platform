@@ -21,6 +21,15 @@ export function createEvalRunDetailActions(store: EvalRunDetailStore) {
     loadFailed(error: string) {
       store.setState({ error, isLoading: false });
     },
+
+    /** The grading as the start answered, so polling does not wait on a read. */
+    gradingStarted(runId: string, grading: EvalRunDetail['grading']) {
+      const { run } = store.getState();
+
+      if (run?.id !== runId) return;
+
+      store.setState({ run: { ...run, grading } });
+    },
   };
 }
 

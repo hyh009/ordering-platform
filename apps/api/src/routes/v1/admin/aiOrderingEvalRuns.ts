@@ -2,10 +2,12 @@ import {
   aiOrderingEvalConversationParamsSchema,
   aiOrderingEvalRunParamsSchema,
   listAiOrderingEvalRunsQuerySchema,
+  saveAiOrderingEvalGradeRequestSchema,
   startAiOrderingEvalRunRequestSchema,
 } from '@repo/shared';
 import { requireAuth, requireSuperAdmin } from '@src/middlewares/auth';
 import { validate } from '@src/middlewares/validate';
+import { aiOrderingEvalGradingService } from '@src/services/aiOrderingEvalGrading.service';
 import { aiOrderingEvalRunService } from '@src/services/aiOrderingEvalRun.service';
 import { Router } from 'express';
 
@@ -16,6 +18,8 @@ import type {
   GetAiOrderingEvalConversationSuccessResponse,
   GetAiOrderingEvalRunSuccessResponse,
   ListAiOrderingEvalRunsSuccessResponse,
+  SaveAiOrderingEvalGradeRequest,
+  StartAiOrderingEvalGradingSuccessResponse,
   StartAiOrderingEvalRunRequest,
   StartAiOrderingEvalRunSuccessResponse,
 } from '@repo/shared';
@@ -231,8 +235,10 @@ router.use(requireAuth, requireSuperAdmin());
  *                             type: string
  *     AiOrderingEvalConversationSummary:
  *       type: object
- *       required: [id, runId, index, goalId, locale, status, assistantRuns, turnCount, cartGrade]
+ *       required: [id, runId, index, goalId, locale, status, assistantRuns, turnCount, cartGrade, grading]
  *       properties:
+ *         grading:
+ *           $ref: '#/components/schemas/AiOrderingEvalConversationGrading'
  *         id:
  *           type: string
  *           example: eval-conversation-123
@@ -623,8 +629,25 @@ router.use(requireAuth, requireSuperAdmin());
  *               allOf:
  *                 - $ref: '#/components/schemas/AiOrderingEvalRunSummary'
  *                 - type: object
- *                   required: [goals, menu, promptPreludes, conversations]
+ *                   required: [goals, menu, promptPreludes, conversations, grading, problemTypes]
  *                   properties:
+ *                     grading:
+ *                       $ref: '#/components/schemas/AiOrderingEvalRunGrading'
+ *                     problemTypes:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         required: [id, name, countedPer, hasLevels]
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           countedPer:
+ *                             type: string
+ *                             enum: [product, kind, conversation]
+ *                           hasLevels:
+ *                             type: boolean
  *                     goals:
  *                       type: array
  *                       items:
@@ -652,6 +675,127 @@ router.use(requireAuth, requireSuperAdmin());
  *           properties:
  *             conversation:
  *               $ref: '#/components/schemas/AiOrderingEvalConversationDetail'
+ *     AiOrderingEvalProblem:
+ *       type: object
+ *       required: [type, who, firstTurn, lastTurn, reason]
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [going_in_circles, wrong_action, misleading_statement, wording, forgets_role]
+ *         level:
+ *           type: string
+ *           enum: [small, medium, large]
+ *           description: Only for a type with levels.
+ *         who:
+ *           type: string
+ *           enum: [assistant, guest]
+ *         firstTurn:
+ *           type: integer
+ *         lastTurn:
+ *           type: integer
+ *         reason:
+ *           type: string
+ *         subject:
+ *           type: string
+ *           description: A product id (or `none`) for a type counted per product, a short label for one counted per kind.
+ *     AiOrderingEvalScoredProblem:
+ *       allOf:
+ *         - $ref: '#/components/schemas/AiOrderingEvalProblem'
+ *         - type: object
+ *           required: [points]
+ *           properties:
+ *             points:
+ *               type: integer
+ *               description: What this entry takes off the assistant. 0 for the guest's and for a repeat.
+ *     AiOrderingEvalConversationGrading:
+ *       type: object
+ *       required: [status, changed]
+ *       properties:
+ *         status:
+ *           type: string
+ *           enum: [graded, failed, not_graded, skipped]
+ *         score:
+ *           type: integer
+ *         guestValid:
+ *           type: boolean
+ *         changed:
+ *           type: boolean
+ *           description: The result shown is the admin's.
+ *         error:
+ *           type: string
+ *         problems:
+ *           type: array
+ *           description: One conversation's read only. The problems of the result in use.
+ *           items:
+ *             $ref: '#/components/schemas/AiOrderingEvalScoredProblem'
+ *         modelResult:
+ *           type: object
+ *           description: One conversation's read only. The model's latest result.
+ *           properties:
+ *             guestValid:
+ *               type: boolean
+ *             score:
+ *               type: integer
+ *             problems:
+ *               type: array
+ *               items:
+ *                 $ref: '#/components/schemas/AiOrderingEvalScoredProblem'
+ *             model:
+ *               $ref: '#/components/schemas/AiOrderingEvalModelChoice'
+ *             gradedAt:
+ *               type: string
+ *               format: date-time
+ *             usage:
+ *               type: object
+ *               description: The call's tokens and approximate cost.
+ *             comparable:
+ *               type: boolean
+ *     AiOrderingEvalRunGrading:
+ *       type: object
+ *       required: [status, total, done, failed, averageScore, invalidCount, changedCount, notComparable]
+ *       properties:
+ *         status:
+ *           type: string
+ *           enum: [not_graded, running, finished, failed, interrupted]
+ *         total:
+ *           type: integer
+ *         done:
+ *           type: integer
+ *         failed:
+ *           type: integer
+ *         averageScore:
+ *           type: number
+ *           nullable: true
+ *           description: Over graded conversations with a valid guest.
+ *         invalidCount:
+ *           type: integer
+ *         changedCount:
+ *           type: integer
+ *         agreement:
+ *           type: object
+ *           description: Of the changed conversations, how many the model's latest (`now`) and previous (`last`) results agree with.
+ *           properties:
+ *             now:
+ *               type: object
+ *               properties:
+ *                 agreed:
+ *                   type: integer
+ *                 compared:
+ *                   type: integer
+ *             last:
+ *               type: object
+ *               properties:
+ *                 agreed:
+ *                   type: integer
+ *                 compared:
+ *                   type: integer
+ *         notComparable:
+ *           type: boolean
+ *         model:
+ *           $ref: '#/components/schemas/AiOrderingEvalModelChoice'
+ *         usage:
+ *           type: object
+ *           description: The latest grading pass's tokens and approximate cost.
  */
 
 /**
@@ -1164,6 +1308,348 @@ router.get<
     const conversation = await aiOrderingEvalRunService.getConversation(
       req.params.runId,
       req.params.conversationId,
+    );
+
+    res.json({ status: 'success', data: { conversation } });
+  },
+);
+
+/**
+ * @openapi
+ * /v1/admin/ai-ordering/eval-runs/{runId}/grading:
+ *   post:
+ *     tags:
+ *       - Admin / AI Ordering
+ *     summary: Grade every finished conversation of an ended run with a model
+ *     description: >-
+ *       Works in the background, one conversation at a time; read the run for
+ *       progress. Grading again replaces the model's results and leaves the
+ *       admin's. Conversations that did not finish are skipped.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: runId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       202:
+ *         description: The grading, accepted and running
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [status, data]
+ *               properties:
+ *                 status:
+ *                   type: string
+ *                   enum: [success]
+ *                 data:
+ *                   type: object
+ *                   required: [grading]
+ *                   properties:
+ *                     grading:
+ *                       $ref: '#/components/schemas/AiOrderingEvalRunGrading'
+ *       400:
+ *         description: "`VALIDATION_ERROR`, or `AI_ORDERING_EVAL_MODEL_UNAVAILABLE` when the grading model has no configured route"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               anyOf:
+ *                 - $ref: '#/components/schemas/ValidationErrorResponse'
+ *                 - $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: runId
+ *                       message: "Too big: expected string to have <=120 characters"
+ *               modelUnavailable:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: AI_ORDERING_EVAL_MODEL_UNAVAILABLE
+ *                   message: The grading model has no configured route for bedrock-mantle/openai.gpt-oss-120b
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
+ *       403:
+ *         $ref: '#/components/responses/AdminForbidden'
+ *       404:
+ *         description: "`AI_ORDERING_EVAL_RUN_NOT_FOUND`"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               runNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_RUN_NOT_FOUND
+ *                   message: Eval run not found
+ *       409:
+ *         description: >-
+ *           `AI_ORDERING_EVAL_RUN_NOT_ENDED`,
+ *           `AI_ORDERING_EVAL_GRADING_ACTIVE`, or
+ *           `AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE` when no conversation
+ *           can be graded
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               runNotEnded:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 409
+ *                   code: AI_ORDERING_EVAL_RUN_NOT_ENDED
+ *                   message: The eval run has not ended
+ *               gradingActive:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 409
+ *                   code: AI_ORDERING_EVAL_GRADING_ACTIVE
+ *                   message: The eval run is already being graded
+ *               nothingToGrade:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 409
+ *                   code: AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE
+ *                   message: The eval run has no conversation to grade
+ */
+router.post<AiOrderingEvalRunParams, StartAiOrderingEvalGradingSuccessResponse>(
+  '/:runId/grading',
+  validate(aiOrderingEvalRunParamsSchema, 'params'),
+  async (req, res) => {
+    const grading = await aiOrderingEvalGradingService.startGrading(
+      req.params.runId,
+    );
+
+    res.status(202).json({ status: 'success', data: { grading } });
+  },
+);
+
+/**
+ * @openapi
+ * /v1/admin/ai-ordering/eval-runs/{runId}/conversations/{conversationId}/grading:
+ *   put:
+ *     tags:
+ *       - Admin / AI Ordering
+ *     summary: Save the admin's result for one conversation
+ *     description: >-
+ *       The whole problem list and whether the guest is valid. It is used in
+ *       place of the model's result, and grading again leaves it.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: runId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: conversationId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [guestValid, problems]
+ *             properties:
+ *               guestValid:
+ *                 type: boolean
+ *               problems:
+ *                 type: array
+ *                 maxItems: 100
+ *                 items:
+ *                   $ref: '#/components/schemas/AiOrderingEvalProblem'
+ *     responses:
+ *       200:
+ *         description: The conversation with the saved result
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AiOrderingEvalConversationSuccessResponse'
+ *       400:
+ *         description: "`VALIDATION_ERROR`, or `AI_ORDERING_EVAL_GRADE_INVALID` for a problem that does not fit its type"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               anyOf:
+ *                 - $ref: '#/components/schemas/ValidationErrorResponse'
+ *                 - $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: problems.0.lastTurn
+ *                       message: lastTurn must not be before firstTurn.
+ *               gradeInvalid:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: AI_ORDERING_EVAL_GRADE_INVALID
+ *                   message: A wording problem has no level
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
+ *       403:
+ *         $ref: '#/components/responses/AdminForbidden'
+ *       404:
+ *         description: "`AI_ORDERING_EVAL_RUN_NOT_FOUND` or `AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND`"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               runNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_RUN_NOT_FOUND
+ *                   message: Eval run not found
+ *               conversationNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND
+ *                   message: Eval conversation not found
+ *       409:
+ *         description: "`AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE`: it did not finish"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               notGradeable:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 409
+ *                   code: AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE
+ *                   message: The conversation did not finish, so it is not graded
+ *   delete:
+ *     tags:
+ *       - Admin / AI Ordering
+ *     summary: Go back to the model's result
+ *     description: Removes the admin's result. Harmless when there is none.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: runId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: conversationId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: The conversation
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AiOrderingEvalConversationSuccessResponse'
+ *       400:
+ *         description: "`VALIDATION_ERROR`: invalid path parameter"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationErrorResponse'
+ *             examples:
+ *               validationError:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 400
+ *                   code: VALIDATION_ERROR
+ *                   message: Invalid request body
+ *                   details:
+ *                     - path: conversationId
+ *                       message: "Too big: expected string to have <=120 characters"
+ *       401:
+ *         $ref: '#/components/responses/AdminUnauthorized'
+ *       403:
+ *         $ref: '#/components/responses/AdminForbidden'
+ *       404:
+ *         description: "`AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND`"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               conversationNotFound:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 404
+ *                   code: AI_ORDERING_EVAL_CONVERSATION_NOT_FOUND
+ *                   message: Eval conversation not found
+ *       409:
+ *         description: "`AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE`: it did not finish"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               notGradeable:
+ *                 value:
+ *                   status: error
+ *                   statusCode: 409
+ *                   code: AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE
+ *                   message: The conversation did not finish, so it is not graded
+ */
+router.put<
+  AiOrderingEvalConversationParams,
+  GetAiOrderingEvalConversationSuccessResponse,
+  SaveAiOrderingEvalGradeRequest
+>(
+  '/:runId/conversations/:conversationId/grading',
+  validate(aiOrderingEvalConversationParamsSchema, 'params'),
+  validate(saveAiOrderingEvalGradeRequestSchema),
+  async (req, res) => {
+    const { runId, conversationId } = req.params;
+
+    await aiOrderingEvalGradingService.saveAdminGrade(
+      runId,
+      conversationId,
+      req.body,
+      req.user!.id,
+    );
+    const conversation = await aiOrderingEvalRunService.getConversation(
+      runId,
+      conversationId,
+    );
+
+    res.json({ status: 'success', data: { conversation } });
+  },
+);
+
+router.delete<
+  AiOrderingEvalConversationParams,
+  GetAiOrderingEvalConversationSuccessResponse
+>(
+  '/:runId/conversations/:conversationId/grading',
+  validate(aiOrderingEvalConversationParamsSchema, 'params'),
+  async (req, res) => {
+    const { runId, conversationId } = req.params;
+
+    await aiOrderingEvalGradingService.clearAdminGrade(runId, conversationId);
+    const conversation = await aiOrderingEvalRunService.getConversation(
+      runId,
+      conversationId,
     );
 
     res.json({ status: 'success', data: { conversation } });

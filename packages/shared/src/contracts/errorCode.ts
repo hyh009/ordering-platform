@@ -71,6 +71,11 @@ export const ERROR_CODES = {
   // Cancelling a run that already stopped: it finished, failed, was cancelled,
   // or was interrupted by a restart.
   AI_ORDERING_EVAL_RUN_NOT_ACTIVE: 'AI_ORDERING_EVAL_RUN_NOT_ACTIVE',
+  AI_ORDERING_EVAL_RUN_NOT_ENDED: 'AI_ORDERING_EVAL_RUN_NOT_ENDED',
+  AI_ORDERING_EVAL_GRADING_ACTIVE: 'AI_ORDERING_EVAL_GRADING_ACTIVE',
+  AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE:
+    'AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE',
+  AI_ORDERING_EVAL_GRADE_INVALID: 'AI_ORDERING_EVAL_GRADE_INVALID',
   // The named provider/model for the assistant or the simulated guest has no
   // configured route on this server.
   AI_ORDERING_EVAL_MODEL_UNAVAILABLE: 'AI_ORDERING_EVAL_MODEL_UNAVAILABLE',

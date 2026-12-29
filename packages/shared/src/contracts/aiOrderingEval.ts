@@ -153,6 +153,76 @@ export const aiOrderingEvalConversationParamsSchema = z.object({
   conversationId: evalIdSchema,
 });
 
+/** How bad a problem is, mildest first. */
+export const aiOrderingEvalProblemLevels = [
+  'small',
+  'medium',
+  'large',
+] as const;
+
+/** Who caused a problem. Only the assistant's cost points. */
+export const aiOrderingEvalProblemSides = ['assistant', 'guest'] as const;
+
+/** What a repeated problem is counted once per. */
+export const aiOrderingEvalProblemScopes = [
+  'product',
+  'kind',
+  'conversation',
+] as const;
+
+/**
+ * What one stored result may hold, the model's and the admin's alike: the
+ * admin saves the whole list back, so nothing beyond these may be stored.
+ */
+export const AI_ORDERING_EVAL_GRADE_LIMITS = {
+  problems: 100,
+  turnNumber: 1000,
+  reasonLength: 500,
+  subjectLength: 120,
+} as const;
+
+const turnNumberSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(AI_ORDERING_EVAL_GRADE_LIMITS.turnNumber);
+
+export const aiOrderingEvalProblemSchema = z
+  .object({
+    /** A problem type's id, as the run lists them in `problemTypes`. */
+    type: evalIdSchema,
+    /** Only for a type with levels. */
+    level: z.enum(aiOrderingEvalProblemLevels).optional(),
+    who: z.enum(aiOrderingEvalProblemSides),
+    firstTurn: turnNumberSchema,
+    lastTurn: turnNumberSchema,
+    reason: z.string().trim().max(AI_ORDERING_EVAL_GRADE_LIMITS.reasonLength),
+    /**
+     * What the problem is about: a product id (or `none`) for a type counted
+     * per product, a short label for one counted per kind.
+     */
+    subject: z
+      .string()
+      .trim()
+      .max(AI_ORDERING_EVAL_GRADE_LIMITS.subjectLength)
+      .optional(),
+  })
+  .refine((problem) => problem.lastTurn >= problem.firstTurn, {
+    message: 'lastTurn must not be before firstTurn.',
+    path: ['lastTurn'],
+  });
+
+/** The admin's result for one conversation: the whole problem list. */
+export const saveAiOrderingEvalGradeRequestSchema = z.object({
+  guestValid: z.boolean(),
+  problems: z
+    .array(aiOrderingEvalProblemSchema)
+    .max(AI_ORDERING_EVAL_GRADE_LIMITS.problems),
+});
+
+/** The product `subject` of a problem that is about no one product. */
+export const AI_ORDERING_EVAL_NO_PRODUCT = 'none';
+
 export const listAiOrderingEvalRunsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(100).optional().default(20),
@@ -245,6 +315,125 @@ export type AiOrderingEvalConversationStatus =
 export type AiOrderingEvalStopReason =
   (typeof aiOrderingEvalStopReasons)[number];
 
+export type AiOrderingEvalProblemLevel =
+  (typeof aiOrderingEvalProblemLevels)[number];
+export type AiOrderingEvalProblemSide =
+  (typeof aiOrderingEvalProblemSides)[number];
+export type AiOrderingEvalProblemScope =
+  (typeof aiOrderingEvalProblemScopes)[number];
+export type AiOrderingEvalProblemInput = z.infer<
+  typeof aiOrderingEvalProblemSchema
+>;
+export type SaveAiOrderingEvalGradeRequest = z.infer<
+  typeof saveAiOrderingEvalGradeRequestSchema
+>;
+
+export type AiOrderingEvalProblemTypeDto = {
+  id: string;
+  name: string;
+  countedPer: AiOrderingEvalProblemScope;
+  hasLevels: boolean;
+};
+
+export type AiOrderingEvalProblemDto = {
+  type: string;
+  level?: AiOrderingEvalProblemLevel;
+  who: AiOrderingEvalProblemSide;
+  firstTurn: number;
+  lastTurn: number;
+  reason: string;
+  subject?: string;
+  /**
+   * The points this entry takes off the assistant, with the points as they are
+   * now. 0 for the guest's and for a repeat that is not counted.
+   */
+  points: number;
+};
+
+/**
+ * - `graded`: it has a result, the admin's or the model's.
+ * - `failed`: grading it failed and it has no result.
+ * - `not_graded`: it can be graded and has not been.
+ * - `skipped`: it did not really finish, so there is nothing to grade.
+ */
+export type AiOrderingEvalGradeStatus =
+  | 'graded'
+  | 'failed'
+  | 'not_graded'
+  | 'skipped';
+
+export type AiOrderingEvalConversationGradingDto = {
+  status: AiOrderingEvalGradeStatus;
+  /** 0 to 100, computed when read. Present when `graded`. */
+  score?: number;
+  guestValid?: boolean;
+  /** The result shown is the admin's. */
+  changed: boolean;
+  /** Why the latest grading of it failed, when it did. */
+  error?: string;
+};
+
+export type AiOrderingEvalModelGradeDto = {
+  guestValid: boolean;
+  score: number;
+  problems: AiOrderingEvalProblemDto[];
+  model: AiOrderingEvalModelChoice;
+  gradedAt: string;
+  /** Absent when the call reported no usage. */
+  usage?: AiOrderingEvalSideUsageDto;
+  /** False when another model or standard than today's graded it. */
+  comparable: boolean;
+};
+
+export type AiOrderingEvalConversationGradingDetailDto =
+  AiOrderingEvalConversationGradingDto & {
+    /** The problems of the result in use: the admin's, else the model's. */
+    problems?: AiOrderingEvalProblemDto[];
+    /** The model's latest result. */
+    modelResult?: AiOrderingEvalModelGradeDto;
+  };
+
+export const aiOrderingEvalGradingStatuses = [
+  'running',
+  'finished',
+  /** Stopped by an unexpected error. */
+  'failed',
+  /** The server stopped while it was running. */
+  'interrupted',
+] as const;
+
+export type AiOrderingEvalGradingStatus =
+  (typeof aiOrderingEvalGradingStatuses)[number];
+
+/** How many changed conversations one model result agrees with the admin on. */
+export type AiOrderingEvalAgreementDto = {
+  agreed: number;
+  compared: number;
+};
+
+export type AiOrderingEvalRunGradingDto = {
+  status: AiOrderingEvalGradingStatus | 'not_graded';
+  /** Of the latest grading pass: conversations to grade, tried and failed. */
+  total: number;
+  done: number;
+  failed: number;
+  /** Over graded conversations with a valid guest; null when there is none. */
+  averageScore: number | null;
+  invalidCount: number;
+  /** Conversations whose result was changed by an admin. */
+  changedCount: number;
+  agreement?: {
+    now: AiOrderingEvalAgreementDto;
+    /** The model's previous result; absent before a second grading. */
+    last?: AiOrderingEvalAgreementDto;
+  };
+  /** Some result was graded by another model or standard than today's. */
+  notComparable: boolean;
+  model?: AiOrderingEvalModelChoice;
+  /** The latest grading pass, priced when read. Not part of the run's usage. */
+  usage?: AiOrderingEvalSideUsageDto;
+};
+
 export type AiOrderingEvalRunSummaryDto = {
   id: string;
   organizationId: string;
@@ -294,6 +483,7 @@ export type AiOrderingEvalConversationSummaryDto = {
   finishedAt?: string;
   /** Absent when nothing was recorded. */
   usage?: AiOrderingEvalUsageDto;
+  grading: AiOrderingEvalConversationGradingDto;
 };
 
 /** The tokens one model call used. */
@@ -336,6 +526,9 @@ export type AiOrderingEvalRunDetailDto = AiOrderingEvalRunSummaryDto & {
    */
   promptPreludes: AiOrderingPromptPreludeDto[];
   conversations: AiOrderingEvalConversationSummaryDto[];
+  grading: AiOrderingEvalRunGradingDto;
+  /** The problem types a result can list. */
+  problemTypes: AiOrderingEvalProblemTypeDto[];
 };
 
 export type AiOrderingEvalChoiceAnswerDto = {
@@ -470,36 +663,39 @@ export type AiOrderingEvalGuestTraceTurnDto = {
   }[];
 };
 
-export type AiOrderingEvalConversationDetailDto =
-  AiOrderingEvalConversationSummaryDto & {
-    goal: AiOrderingEvalGoal;
-    seed: number;
-    models: { simulator?: string; assistant?: string };
-    /** The brief the guest model was given. Present once it finished. */
-    brief?: string;
-    turns: AiOrderingEvalTurnDto[];
-    invalidOutputs: {
-      turnNumber: number;
-      attempt: number;
-      raw: string;
-      error: string;
-    }[];
-    finalOwnCart: AiOrderingEvalCartLineDto[];
-    /** Absent when the goal does not say how the cart should end. */
-    expectedFinalCart?: AiOrderingEvalExpectedLineDto[];
-    /**
-     * Every assistant model call: prompts and tool calls. Kept apart from the
-     * turns so a merchant-facing read can leave it out whole.
-     */
-    trace?: AiOrderingEvalTraceRunDto[];
-    /**
-     * The simulated guest's own model calls, per turn: prompt, output and
-     * retries. Super admin only, like `trace`. The menu is not in the guest's
-     * prompt (the run's `menu` holds it once); the brief that opens every call
-     * is `brief` above.
-     */
-    simulatorTrace?: AiOrderingEvalGuestTraceTurnDto[];
-  };
+export type AiOrderingEvalConversationDetailDto = Omit<
+  AiOrderingEvalConversationSummaryDto,
+  'grading'
+> & {
+  grading: AiOrderingEvalConversationGradingDetailDto;
+  goal: AiOrderingEvalGoal;
+  seed: number;
+  models: { simulator?: string; assistant?: string };
+  /** The brief the guest model was given. Present once it finished. */
+  brief?: string;
+  turns: AiOrderingEvalTurnDto[];
+  invalidOutputs: {
+    turnNumber: number;
+    attempt: number;
+    raw: string;
+    error: string;
+  }[];
+  finalOwnCart: AiOrderingEvalCartLineDto[];
+  /** Absent when the goal does not say how the cart should end. */
+  expectedFinalCart?: AiOrderingEvalExpectedLineDto[];
+  /**
+   * Every assistant model call: prompts and tool calls. Kept apart from the
+   * turns so a merchant-facing read can leave it out whole.
+   */
+  trace?: AiOrderingEvalTraceRunDto[];
+  /**
+   * The simulated guest's own model calls, per turn: prompt, output and
+   * retries. Super admin only, like `trace`. The menu is not in the guest's
+   * prompt (the run's `menu` holds it once); the brief that opens every call
+   * is `brief` above.
+   */
+  simulatorTrace?: AiOrderingEvalGuestTraceTurnDto[];
+};
 
 /** Why a selected rule is in no goal of the batch. */
 export type AiOrderingEvalUncoveredReason =
@@ -587,4 +783,8 @@ export type CancelAiOrderingEvalRunSuccessResponse = ApiSuccessResponse<{
 
 export type GetAiOrderingEvalConversationSuccessResponse = ApiSuccessResponse<{
   conversation: AiOrderingEvalConversationDetailDto;
+}>;
+
+export type StartAiOrderingEvalGradingSuccessResponse = ApiSuccessResponse<{
+  grading: AiOrderingEvalRunGradingDto;
 }>;

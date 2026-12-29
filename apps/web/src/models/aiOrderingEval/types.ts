@@ -29,6 +29,15 @@ export type EvalConversationDetail = AiOrderingEvalConversationDetailDto;
 export type EvalConversationStatus = AiOrderingEvalConversationStatus;
 export type EvalStopReason = AiOrderingEvalStopReason;
 export type EvalCartGrade = AiOrderingEvalCartGrade;
+export type EvalRunGrading = AiOrderingEvalRunDetailDto['grading'];
+export type EvalConversationGrading =
+  AiOrderingEvalConversationSummaryDto['grading'];
+export type EvalGradingDetail = AiOrderingEvalConversationDetailDto['grading'];
+export type EvalProblem = NonNullable<EvalGradingDetail['problems']>[number];
+export type EvalProblemType =
+  AiOrderingEvalRunDetailDto['problemTypes'][number];
+export type EvalProblemLevel = NonNullable<EvalProblem['level']>;
+export type EvalProblemSide = EvalProblem['who'];
 export type EvalGoal = AiOrderingEvalGoal;
 export type EvalTurn = AiOrderingEvalTurnDto;
 export type EvalUsage = NonNullable<
@@ -73,8 +82,10 @@ export type {
   ListAiOrderingEvalModelsSuccessResponse,
   ListAiOrderingEvalRulesSuccessResponse,
   ListAiOrderingEvalRunsSuccessResponse,
+  SaveAiOrderingEvalGradeRequest,
   SaveAiOrderingEvalGroupRequest,
   SaveAiOrderingEvalGroupSuccessResponse,
+  StartAiOrderingEvalGradingSuccessResponse,
   SaveAiOrderingEvalRuleRequest,
   SaveAiOrderingEvalRuleSuccessResponse,
   StartAiOrderingEvalRunRequest,

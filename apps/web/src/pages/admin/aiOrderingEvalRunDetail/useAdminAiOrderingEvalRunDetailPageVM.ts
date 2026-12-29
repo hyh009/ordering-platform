@@ -46,6 +46,7 @@ export function useAdminAiOrderingEvalRunDetailPageVM() {
 
   const [isCancelling, setIsCancelling] = useState(false);
   const [isRerunning, setIsRerunning] = useState(false);
+  const [isStartingGrading, setIsStartingGrading] = useState(false);
   // The filter belongs to the run it was set on: a rerun reuses this page.
   const [filteredRunId, setFilteredRunId] = useState<string | null>(null);
   const onlyDiffering = filteredRunId === runId;
@@ -133,6 +134,19 @@ export function useAdminAiOrderingEvalRunDetailPageVM() {
     void navigate(PATHS.SUPER_ADMIN.AI_EVAL_RUN_DETAIL_BUILD(result.runId));
   }, [commands, navigate, runId]);
 
+  const startGrading = useCallback(async () => {
+    setIsStartingGrading(true);
+    const result = await commands.startGrading(
+      runId,
+      () => shownRunId.current === runId,
+    );
+    setIsStartingGrading(false);
+
+    if (result.status === 'failed') {
+      handleAdminFailure(result);
+    }
+  }, [commands, runId]);
+
   const openConversation = useCallback(
     (conversationId: string) => {
       void navigate(
@@ -169,9 +183,11 @@ export function useAdminAiOrderingEvalRunDetailPageVM() {
     error,
     isCancelling,
     isRerunning,
+    isStartingGrading,
     retry: load,
     openConversation,
     cancelRun,
     rerunRun,
+    startGrading,
   };
 }

@@ -1,6 +1,46 @@
 /** The values the eval forms start from. */
 
-import type { EvalGroup, EvalRule, EvalRuleAction } from './types';
+import type {
+  EvalGroup,
+  EvalProblem,
+  EvalProblemLevel,
+  EvalProblemSide,
+  EvalRule,
+  EvalRuleAction,
+} from './types';
+
+export type EvalProblemFormValues = {
+  type: string;
+  level: EvalProblemLevel;
+  who: EvalProblemSide;
+  firstTurn: string;
+  lastTurn: string;
+  /** A product id or `none`, or a kind's label, by the type. */
+  subject: string;
+  reason: string;
+};
+
+export const EMPTY_EVAL_PROBLEM_FORM: EvalProblemFormValues = {
+  type: '',
+  level: 'small',
+  who: 'assistant',
+  firstTurn: '1',
+  lastTurn: '1',
+  subject: '',
+  reason: '',
+};
+
+export function toEvalProblemForm(problem: EvalProblem): EvalProblemFormValues {
+  return {
+    type: problem.type,
+    level: problem.level ?? 'small',
+    who: problem.who,
+    firstTurn: String(problem.firstTurn),
+    lastTurn: String(problem.lastTurn),
+    subject: problem.subject ?? '',
+    reason: problem.reason,
+  };
+}
 
 /** The kinds a custom rule can have. */
 export const CUSTOM_EVAL_RULE_KINDS = ['instruction', 'order_size'] as const;

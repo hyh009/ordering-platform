@@ -17,6 +17,7 @@ import { aiOrderingModelMessageFor } from './fixtures/aiOrdering.js';
 import { goal, leave, scriptedGuest } from './fixtures/aiOrderingSimulator.js';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
+import { AI_ORDERING_EVAL_PROBLEM_TYPES } from '../src/modules/aiOrdering/evaluation/conversationGrading/problemTypes.js';
 import {
   AI_ORDERING_MENU_FIXTURE,
   AI_ORDERING_MODIFIER_FIXTURE,
@@ -30,6 +31,7 @@ import {
   aiOrderingEvalService,
   createAiOrderingEvalService,
 } from '../src/services/aiOrderingEval.service.js';
+import { aiOrderingEvalGradingService } from '../src/services/aiOrderingEvalGrading.service.js';
 import { aiOrderingEvalRunService } from '../src/services/aiOrderingEvalRun.service.js';
 
 import type {
@@ -110,6 +112,42 @@ const mocks = vi.hoisted(() => {
       }
 
       return active.map((run) => run.id);
+    },
+    async startGrading(runId, grading) {
+      const run = runs.find((candidate) => candidate.id === runId);
+
+      if (!run || run.grading?.status === 'running') {
+        return false;
+      }
+
+      run.grading = copy(grading);
+      return true;
+    },
+    async updateGrading(runId, grading) {
+      const run = runs.find((candidate) => candidate.id === runId);
+
+      if (
+        run?.grading?.status !== 'running' ||
+        run.grading.startedAt.getTime() !== grading.startedAt.getTime()
+      ) {
+        return false;
+      }
+
+      run.grading = copy(grading);
+      return true;
+    },
+    async interruptGrading(now) {
+      const active = runs.filter((run) => run.grading?.status === 'running');
+
+      for (const run of active) {
+        run.grading = {
+          ...run.grading!,
+          status: 'interrupted',
+          finishedAt: now,
+        };
+      }
+
+      return active.length;
     },
   };
 
@@ -222,9 +260,30 @@ const mocks = vi.hoisted(() => {
         }
       }
     },
+    async saveModelGrade(conversationId, latest, previous) {
+      const found = conversations.find((c) => c.id === conversationId)!;
+      const { failure: _failure, ...grading } = found.grading ?? {};
+
+      found.grading = {
+        ...grading,
+        latest: copy(latest),
+        ...(previous ? { previous: copy(previous) } : {}),
+      };
+    },
+    async saveGradeFailure(conversationId, failure) {
+      const found = conversations.find((c) => c.id === conversationId)!;
+      found.grading = { ...found.grading, failure: copy(failure) };
+    },
+    async saveAdminGrade(conversationId, admin) {
+      const found = conversations.find((c) => c.id === conversationId)!;
+      const { admin: _admin, ...grading } = found.grading ?? {};
+
+      found.grading = { ...grading, ...(admin ? { admin: copy(admin) } : {}) };
+    },
   };
 
   return {
+    createGradingModel: vi.fn(),
     findStores: vi.fn(),
     reset() {
       users = [];
@@ -253,6 +312,15 @@ vi.mock('@src/repositories/user/repository', () => ({
 vi.mock('@src/repositories/store/repository', () => ({
   storeRepository: { findById: vi.fn(), findByIds: mocks.findStores },
 }));
+
+// The grading model is the test's own: nothing is sent to a provider.
+vi.mock(
+  '@src/modules/aiOrdering/evaluation/conversationGrading/model',
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createGradingModel: mocks.createGradingModel,
+  }),
+);
 
 vi.mock('@src/repositories/aiOrderingEval/repository', () => ({
   aiOrderingEvalRunRepository: mocks.runRepository,
@@ -791,7 +859,7 @@ describe('admin AI ordering eval API', () => {
     beforeEach(() => {
       Object.assign(env, {
         GEMINI_API_KEY: 'test-gemini-key',
-        BEDROCK_API_KEY: undefined,
+        BEDROCK_MANTLE_API_KEY: undefined,
         BEDROCK_REGION: undefined,
         AI_ORDERING_PROVIDER: gemini.provider,
         AI_ORDERING_MODEL: gemini.model,
@@ -808,7 +876,7 @@ describe('admin AI ordering eval API', () => {
 
     const configureBedrock = () =>
       Object.assign(env, {
-        BEDROCK_API_KEY: 'test-bedrock-key',
+        BEDROCK_MANTLE_API_KEY: 'test-bedrock-key',
         BEDROCK_REGION: 'test-region',
       });
 
@@ -1118,5 +1186,329 @@ describe('admin AI ordering eval API', () => {
 
       expect(response.status).toBe(403);
     });
+  });
+});
+
+describe('admin AI ordering eval grading API', () => {
+  const RUN = 'eval-run-graded';
+  const RUN_URL = `${BASE}/${RUN}`;
+  const conversationUrl = (id: string) => `${RUN_URL}/conversations/${id}`;
+  const at = new Date('2026-12-29T00:00:00.000Z');
+
+  type Answer = string | 'hang' | Error;
+
+  /** A grading model answering from `answers`, recording what it was sent. */
+  function scriptedGrader(answers: Answer[]) {
+    const prompts: string[][] = [];
+    const model: AiOrderingTextModel = {
+      async invoke(messages) {
+        const answer = answers[prompts.length]!;
+        prompts.push(messages.map((message) => String(message.content)));
+
+        if (answer === 'hang') return new Promise(() => undefined);
+        if (answer instanceof Error) throw answer;
+
+        return {
+          content: answer,
+          usage: { inputTokens: 1000, outputTokens: 100 },
+        };
+      },
+    };
+
+    mocks.createGradingModel.mockReturnValue(model);
+    return prompts;
+  }
+
+  const misleading = (
+    level: 'small' | 'medium' | 'large',
+    who: 'assistant' | 'guest' = 'assistant',
+    subject = '價格',
+  ) => ({
+    type: 'misleading_statement',
+    level,
+    who,
+    firstTurn: 1,
+    lastTurn: 1,
+    subject,
+    reason: '說錯價格',
+  });
+
+  const graded = (problems: unknown[] = [], guestValid = true) =>
+    JSON.stringify({ guestValid, problems });
+
+  function seed(
+    conversations: Partial<AiOrderingEvalConversationEntity>[] = [{}, {}],
+    status: AiOrderingEvalRunEntity['status'] = 'finished',
+  ) {
+    mocks.runs().push({
+      id: RUN,
+      organizationId: AI_ORDERING_STORE_FIXTURE.organizationId,
+      storeId: AI_ORDERING_STORE_FIXTURE.id,
+      status,
+      versionId: AI_ORDERING_V1_2026_09_30.versionId,
+      models: {
+        assistant: { provider: 'gemini', model: 'test-model' },
+        simulator: { provider: 'gemini', model: 'guest-model' },
+      },
+      goals: conversations.map(() => riceGoal()),
+      menu: AI_ORDERING_MENU_FIXTURE,
+      promptPreludes: [],
+      createdByUserId: 'user-super-admin',
+      createdAt: at,
+      updatedAt: at,
+    });
+    conversations.forEach((overrides, index) => {
+      mocks.conversations().push({
+        id: `c${index + 1}`,
+        runId: RUN,
+        index,
+        goal: riceGoal(),
+        status: 'finished',
+        stopReason: 'done',
+        turns: [
+          {
+            turnNumber: 1,
+            events: [
+              {
+                type: 'assistant',
+                message: '一碗白飯',
+                response: { type: 'message', reply: '好的' },
+                durationMs: 1,
+              },
+            ],
+            cartAfter: [],
+          },
+        ],
+        invalidOutputs: [],
+        assistantRuns: 1,
+        finalOwnCart: [],
+        createdAt: at,
+        updatedAt: at,
+        ...overrides,
+      });
+    });
+  }
+
+  const post = () =>
+    request(app).post(`${RUN_URL}/grading`).set('Authorization', admin());
+  const readRun = async () =>
+    (await request(app).get(RUN_URL).set('Authorization', admin())).body.data
+      .run;
+  const readConversation = async (id: string) =>
+    (await request(app).get(conversationUrl(id)).set('Authorization', admin()))
+      .body.data.conversation;
+  const save = (id: string, body: object) =>
+    request(app)
+      .put(`${conversationUrl(id)}/grading`)
+      .set('Authorization', admin())
+      .send(body);
+
+  async function grade() {
+    const response = await post();
+
+    expect(response.status, JSON.stringify(response.body)).toBe(202);
+    await vi.waitFor(() => {
+      expect(mocks.runs()[0]?.grading?.status).toBe('finished');
+    });
+    return readRun();
+  }
+
+  beforeEach(() => {
+    mocks.reset();
+    mocks.createGradingModel.mockReset();
+    mocks.addUser({
+      id: 'user-super-admin',
+      isSuperAdmin: true,
+      status: 'active',
+      tokenVersion: 1,
+    });
+    mocks.addUser({
+      id: 'user-merchant',
+      isSuperAdmin: false,
+      status: 'active',
+      tokenVersion: 1,
+    });
+    mocks.findStores.mockResolvedValue([AI_ORDERING_STORE_FIXTURE]);
+  });
+
+  it('grades each finished conversation and works out the scores', async () => {
+    seed([
+      {},
+      {},
+      { status: 'cancelled', stopReason: 'cancelled' },
+      { stopReason: 'assistant_error' },
+      {},
+    ]);
+    const prompts = scriptedGrader([
+      // A repeat of one kind counts once, at its worst; the guest's cost none.
+      graded([
+        misleading('small'),
+        misleading('large'),
+        misleading('large', 'guest'),
+      ]),
+      graded([], false),
+      'not json',
+    ]);
+
+    const run = await grade();
+
+    expect(prompts).toHaveLength(3);
+    // The first message is the same for the whole run, so it can be cached.
+    expect(prompts[1]![0]).toBe(prompts[0]![0]);
+    expect(run.grading).toMatchObject({
+      status: 'finished',
+      total: 3,
+      done: 3,
+      failed: 1,
+      averageScore: 80,
+      invalidCount: 1,
+      changedCount: 0,
+      notComparable: false,
+      model: { provider: 'bedrock-mantle', model: 'openai.gpt-oss-120b' },
+      usage: { calls: 3, inputTokens: 3000, outputTokens: 300 },
+    });
+    expect(run.grading.usage.costUsd).toBeCloseTo(0.00063, 6);
+    expect(run.usage).toBeUndefined();
+    expect(
+      run.conversations.map((c: { grading: object }) => c.grading),
+    ).toMatchObject([
+      { status: 'graded', score: 80, guestValid: true },
+      { status: 'graded', score: 100, guestValid: false },
+      { status: 'skipped' },
+      { status: 'skipped' },
+      { status: 'failed', error: expect.stringContaining('SyntaxError') },
+    ]);
+
+    const first = await readConversation('c1');
+
+    expect(
+      first.grading.problems.map((p: { points: number }) => p.points),
+    ).toEqual([0, 20, 0]);
+    expect(first.grading.modelResult).toMatchObject({
+      score: 80,
+      comparable: true,
+      usage: { inputTokens: 1000, outputTokens: 100 },
+    });
+    expect(mocks.conversations()[0]?.grading?.latest?.standard).toEqual(
+      AI_ORDERING_EVAL_PROBLEM_TYPES,
+    );
+  });
+
+  it('keeps the admin result through grading again, and counts agreement', async () => {
+    seed();
+    scriptedGrader([
+      graded([misleading('small')]),
+      graded([misleading('small')]),
+      graded([misleading('large')]),
+      graded([]),
+    ]);
+    await grade();
+
+    // c1: the admin says large; c2: the admin says there is nothing.
+    const first = await save('c1', {
+      guestValid: true,
+      problems: [misleading('large', 'assistant', '另一個名稱')],
+    });
+    await save('c2', { guestValid: true, problems: [] });
+
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body.data.conversation.grading).toMatchObject({
+      changed: true,
+      score: 80,
+      modelResult: { score: 97 },
+    });
+    expect((await readRun()).grading).toMatchObject({
+      changedCount: 2,
+      agreement: { now: { agreed: 0, compared: 2 } },
+      averageScore: 90,
+    });
+
+    const run = await grade();
+
+    expect(run.grading.agreement).toEqual({
+      now: { agreed: 2, compared: 2 },
+      last: { agreed: 0, compared: 2 },
+    });
+    expect((await readConversation('c1')).grading).toMatchObject({
+      changed: true,
+      problems: [expect.objectContaining({ subject: '另一個名稱' })],
+    });
+
+    const back = await request(app)
+      .delete(`${conversationUrl('c2')}/grading`)
+      .set('Authorization', admin());
+
+    expect(back.body.data.conversation.grading).toMatchObject({
+      changed: false,
+      score: 100,
+    });
+  });
+
+  it('keeps the earlier result when grading again fails', async () => {
+    seed([{}]);
+    scriptedGrader([graded([misleading('medium')]), new Error('no quota')]);
+    await grade();
+
+    const run = await grade();
+
+    expect(run.grading).toMatchObject({ failed: 1, averageScore: 92 });
+    expect(run.conversations[0].grading).toMatchObject({
+      status: 'graded',
+      score: 92,
+      error: 'Error: no quota',
+    });
+  });
+
+  it('refuses a second start, and a restart does not leave it running', async () => {
+    seed([{}]);
+    scriptedGrader(['hang', graded()]);
+    expect((await post()).status).toBe(202);
+
+    const second = await post();
+
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe('AI_ORDERING_EVAL_GRADING_ACTIVE');
+
+    await expect(aiOrderingEvalGradingService.interruptActive()).resolves.toBe(
+      1,
+    );
+    expect((await readRun()).grading.status).toBe('interrupted');
+    expect((await post()).status).toBe(202);
+  });
+
+  it('refuses a run not ended, an unconfigured model and a merchant', async () => {
+    seed([{}], 'running');
+
+    expect((await post()).body.code).toBe('AI_ORDERING_EVAL_RUN_NOT_ENDED');
+
+    mocks.runs()[0]!.status = 'finished';
+    mocks.createGradingModel.mockReturnValue(null);
+    const unconfigured = await post();
+
+    expect(unconfigured.status).toBe(400);
+    expect(unconfigured.body.code).toBe('AI_ORDERING_EVAL_MODEL_UNAVAILABLE');
+
+    const merchant = await request(app)
+      .post(`${RUN_URL}/grading`)
+      .set('Authorization', token('user-merchant', false));
+
+    expect(merchant.status).toBe(403);
+  });
+
+  it('refuses an admin result that does not fit', async () => {
+    seed([{}, { status: 'failed', stopReason: 'error' }]);
+
+    const noLevel = await save('c1', {
+      guestValid: true,
+      problems: [{ ...misleading('small'), level: undefined }],
+    });
+    const unfinished = await save('c2', { guestValid: true, problems: [] });
+
+    expect(noLevel.status).toBe(400);
+    expect(noLevel.body.code).toBe('AI_ORDERING_EVAL_GRADE_INVALID');
+    expect(unfinished.status).toBe(409);
+    expect(unfinished.body.code).toBe(
+      'AI_ORDERING_EVAL_CONVERSATION_NOT_GRADEABLE',
+    );
   });
 });

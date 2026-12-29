@@ -1,5 +1,11 @@
 import { toAiOrderingPromptPreludeDtos } from '@src/models/aiOrdering/mapper';
 import {
+  toAiOrderingEvalConversationGradingDetailDto,
+  toAiOrderingEvalConversationGradingDto,
+  toAiOrderingEvalProblemTypeDtos,
+  toAiOrderingEvalRunGradingDto,
+} from '@src/models/aiOrderingEval/gradeMapper';
+import {
   toAiOrderingEvalRunUsageDto,
   toAiOrderingEvalUsageDto,
 } from '@src/models/aiOrderingEval/usageMapper';
@@ -83,6 +89,7 @@ export function toAiOrderingEvalConversationSummaryDto(
     assistantRuns: conversation.assistantRuns,
     turnCount: conversation.turnCount,
     cartGrade,
+    grading: toAiOrderingEvalConversationGradingDto(conversation),
     ...(conversation.error ? { error: conversation.error } : {}),
     ...(startedAt ? { startedAt } : {}),
     ...(finishedAt ? { finishedAt } : {}),
@@ -118,6 +125,11 @@ export function toAiOrderingEvalRunDetailDto(
         run.models,
       ),
     ),
+    grading: toAiOrderingEvalRunGradingDto(
+      run,
+      conversations.map(({ conversation }) => conversation),
+    ),
+    problemTypes: toAiOrderingEvalProblemTypeDtos(),
   };
 }
 
@@ -139,6 +151,10 @@ export function toAiOrderingEvalConversationDetailDto(
       grading.cartGrade,
       grading.runModels,
     ),
+    grading: toAiOrderingEvalConversationGradingDetailDto({
+      ...conversation,
+      turnCount: conversation.turns.length,
+    }),
     goal: conversation.goal,
     seed: conversation.goal.seed,
     models: { ...conversation.models },
