@@ -29,6 +29,9 @@ type OpenAiCompatibleModelInput = {
    * Ollama's `reasoning_effort: 'none'`. Passed through unchanged.
    */
   extraParams?: Record<string, unknown>;
+  /** Replaces the HTTP call, for a route whose path is not Chat Completions'. */
+  fetch?: typeof fetch;
+  disableStreaming?: boolean;
 };
 
 function createChat(input: OpenAiCompatibleModelInput) {
@@ -40,7 +43,15 @@ function createChat(input: OpenAiCompatibleModelInput) {
       ? { modelKwargs: input.extraParams }
       : {}),
     ...(input.baseUrl !== undefined
-      ? { configuration: { baseURL: input.baseUrl } }
+      ? {
+          configuration: {
+            baseURL: input.baseUrl,
+            ...(input.fetch !== undefined ? { fetch: input.fetch } : {}),
+          },
+        }
+      : {}),
+    ...(input.disableStreaming !== undefined
+      ? { disableStreaming: input.disableStreaming }
       : {}),
     ...(input.temperature !== undefined
       ? { temperature: input.temperature }
@@ -65,6 +76,29 @@ export function createOpenAiCompatibleTextModel(
       return { content: result.content, ...(usage ? { usage } : {}) };
     },
   };
+}
+
+/**
+ * A text model that asks for JSON of `responseSchema` with Chat Completions'
+ * `response_format`. Not `strict`: strict mode refuses optional fields, so the
+ * caller checks the answer itself.
+ */
+export function createOpenAiCompatibleStructuredModel({
+  responseSchema,
+  ...input
+}: OpenAiCompatibleModelInput & {
+  responseSchema: Record<string, unknown>;
+}): AiOrderingTextModel {
+  return createOpenAiCompatibleTextModel({
+    ...input,
+    extraParams: {
+      ...input.extraParams,
+      response_format: {
+        type: 'json_schema',
+        json_schema: { name: 'answer', schema: responseSchema },
+      },
+    },
+  });
 }
 
 /** The chat model the agent run drives. `createAgent` binds the tools. */
