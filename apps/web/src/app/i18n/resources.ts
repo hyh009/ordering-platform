@@ -48,7 +48,7 @@ const manualResources: Resource = {
       },
       guest: {
         assistant: {
-          applyProposal: 'Add these to my cart',
+          applyProposal: 'Update cart',
           applying: 'Updating your cart…',
           backToChat: 'Back to chat',
           cartEmpty:
@@ -993,7 +993,7 @@ const manualResources: Resource = {
       },
       guest: {
         assistant: {
-          applyProposal: '加入購物車',
+          applyProposal: '更新購物車',
           applying: '正在更新購物車…',
           backToChat: '回到對話',
           cartEmpty: '購物車還是空的。你接受的項目會出現在這裡。',
