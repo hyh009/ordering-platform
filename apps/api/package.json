@@ -13,6 +13,7 @@
     "lint:fix": "eslint \"src/**/*.ts\" --fix",
     "init:super-admin": "pnpm --filter @repo/shared run build && tsx src/scripts/initSuperAdminCli.ts",
     "seed": "pnpm --filter @repo/shared run build && tsx src/scripts/seedDataCli.ts",
+    "seed:rechao": "pnpm --filter @repo/shared run build && tsx src/scripts/seedRechao.ts",
     "replay": "pnpm --filter @repo/shared run build && tsx src/scripts/aiOrderingReplayCli.ts",
     "simulate": "pnpm --filter @repo/shared run build && tsx src/scripts/aiOrderingSimulateCli.ts",
     "goals": "pnpm --filter @repo/shared run build && tsx src/scripts/aiOrderingGenerateCli.ts",
