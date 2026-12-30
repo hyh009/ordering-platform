@@ -300,7 +300,11 @@ function renderCart(
   return lines.length > 0 ? lines.map(names.line) : ['（空的）'];
 }
 
-function renderTurn(turn: SimulatorTurnRecord, names: Names): string {
+function renderTurn(
+  turn: SimulatorTurnRecord,
+  names: Names,
+  outOfTurns: boolean,
+): string {
   const lines: string[] = [];
   let reply:
     | Extract<
@@ -350,7 +354,9 @@ function renderTurn(turn: SimulatorTurnRecord, names: Names): string {
     (event) => event.type === 'decision' && event.messageFollows,
   );
 
-  if (!sent && (!accepted || messageFollows) && reply?.message) {
+  // A message the turn limit kept from being sent is left out: shown with no
+  // answer, it reads as the assistant ignoring the guest.
+  if (!outOfTurns && !sent && (!accepted || messageFollows) && reply?.message) {
     if (!(reply.leaves && reply.submits !== undefined)) {
       lines.push(`顧客：${reply.message}`, '（助理沒有回覆）');
     }
@@ -376,7 +382,8 @@ function renderTurn(turn: SimulatorTurnRecord, names: Names): string {
 
 /** Why code, not the guest, ended a conversation; none for one that was `done`. */
 const STOP_LINES: Partial<Record<SimulatorStopReason, string>> = {
-  budget_exceeded: '對話因回合用完而停止。',
+  budget_exceeded:
+    '對話超過回合上限，在這裡被停止。請只依上面已經發生的內容評分；因為被停止而還沒做的事，不算任何一方的問題，也不影響顧客是否照目標扮演的判斷。',
   stalled: '對話因購物車多回合沒有變化而停止。',
 };
 
@@ -403,7 +410,11 @@ export function buildGradingInput(
 
   return [
     `## 顧客的目標\n\n${goal.join('\n')}`,
-    `## 對話\n\n${conversation.turns.map((turn) => renderTurn(turn, names)).join('\n\n')}`,
+    `## 對話\n\n${conversation.turns
+      .map((turn) =>
+        renderTurn(turn, names, conversation.stopReason === 'budget_exceeded'),
+      )
+      .join('\n\n')}`,
     ...(stopLine ? [stopLine] : []),
     `## 最後的購物車\n\n${renderCart(conversation.finalOwnCart, names).join('\n')}`,
   ].join('\n\n');
