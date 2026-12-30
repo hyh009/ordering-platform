@@ -297,7 +297,7 @@ export function AssistantProposalCard({
           disabled={isApplying}
           onClick={onApply}
         >
-          {tDefault('guest.assistant.applyProposal', 'Add these to my cart')}
+          {tDefault('guest.assistant.applyProposal', 'Update cart')}
         </Button>
       ) : null}
     </div>
