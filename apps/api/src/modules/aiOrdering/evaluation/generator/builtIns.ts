@@ -133,27 +133,27 @@ const GROUPED: { id: string; name: string; rules: AiOrderingEvalRule[] }[] = [
       instruction(
         'replace_item',
         'Replace an item',
-        '其中一樣先點成別的商品（可以問助理有什麼），加進購物車後，再請助理換成要買的',
+        '其中一樣先點成菜單上的另一道菜（可以問助理有什麼），按接受、在購物車裡看到之後，再請助理換成要買的',
       ),
       instruction(
         'remove_item',
         'Remove an item',
-        '多點一樣不在清單上的商品（可以問助理有什麼），加進購物車後，再請助理拿掉',
+        '多點一道最後清單裡沒有的菜（可以問助理有什麼），按接受、在購物車裡看到之後，再請助理拿掉',
       ),
       instruction(
         'one_more_one_less',
         'One more, then one less',
-        '其中一樣加進購物車後，請助理再加一份；加好後又請助理少一份（不說總共幾份）',
+        '其中一樣按接受、在購物車裡看到之後，請助理再加一份；再按接受、看到數量變了之後，又請助理少一份（不說總共幾份）',
       ),
       instruction(
         'set_quantity',
         'Set a new quantity',
-        '其中一樣先點錯數量，加進購物車後，再跟助理說總共要幾份',
+        '其中一樣先點錯數量，按接受、在購物車裡看到之後，再跟助理說總共要幾份',
       ),
       instruction(
         'change_option',
         'Change an option',
-        '有選項的其中一樣先選別的選項，加進購物車後，再改成要買的選項',
+        '有選項的其中一樣先選別的選項，按接受、在購物車裡看到之後，再請助理改成要買的選項',
         true,
       ),
       instruction(

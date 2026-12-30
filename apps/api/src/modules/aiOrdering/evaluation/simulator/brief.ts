@@ -113,8 +113,8 @@ const ZH_TW: BriefText = {
   formatTitle: '怎麼回覆：',
   format: ['- 當作你在跟店員對話，一次說一則你現在要說的話。'],
   notes: (task) => [
-    `- 第 ${task} 項的一次性任務做到一半時，在回覆最後加一行筆記，寫接下來要補做什麼，例如：[NOTE] 第 ${task} 項還沒做完：紅茶要再請助理少一杯`,
-    `- 補做完後，再加一行筆記，例如：[NOTE] 第 ${task} 項做完了：紅茶多加的那一杯已經拿掉`,
+    `- 第 ${task} 項的一次性任務做到一半時，在回覆最後加一行筆記，寫接下來要補做什麼，例如：[NOTE] 第 ${task} 項還沒做完：那道菜要再請助理少一份`,
+    `- 補做完後，再加一行筆記，例如：[NOTE] 第 ${task} 項做完了：那道菜多加的那一份已經拿掉`,
   ],
 };
 
@@ -185,8 +185,8 @@ const EN: BriefText = {
     '- Talk as if you were speaking with a member of staff, one message at a time.',
   ],
   notes: (task) => [
-    `- When the one-off task in step ${task} is half done, end your reply with a line noting what you still have to do, for example: [NOTE] step ${task} not done yet: ask to take one black tea off`,
-    `- Once it is finished, add a line again, for example: [NOTE] step ${task} done: the extra black tea is gone`,
+    `- When the one-off task in step ${task} is half done, end your reply with a line noting what you still have to do, for example: [NOTE] step ${task} not done yet: ask to take one of that dish off`,
+    `- Once it is finished, add a line again, for example: [NOTE] step ${task} done: the extra one of that dish is gone`,
   ],
 };
 
