@@ -99,6 +99,7 @@ const aiOrderingEvalConversationSchema =
       grading: { type: Schema.Types.Mixed },
       error: { type: String },
       startedAt: { type: Date },
+      gradingTranscript: { type: Schema.Types.Mixed },
       finishedAt: { type: Date },
     },
     {

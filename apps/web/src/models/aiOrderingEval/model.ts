@@ -79,6 +79,7 @@ export const aiOrderingEvalModel = {
       ...deserializeConversationSummary(dto),
       grading: dto.grading,
       goal: dto.goal,
+      gradingTranscript: dto.gradingTranscript,
       seed: dto.seed,
       models: dto.models,
       brief: dto.brief,

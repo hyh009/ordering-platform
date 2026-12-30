@@ -274,6 +274,10 @@ const mocks = vi.hoisted(() => {
       const found = conversations.find((c) => c.id === conversationId)!;
       found.grading = { ...found.grading, failure: copy(failure) };
     },
+    async saveGradingTranscript(conversationId, transcript) {
+      const found = conversations.find((c) => c.id === conversationId)!;
+      found.gradingTranscript = copy(transcript);
+    },
     async saveAdminGrade(conversationId, admin) {
       const found = conversations.find((c) => c.id === conversationId)!;
       const { admin: _admin, ...grading } = found.grading ?? {};

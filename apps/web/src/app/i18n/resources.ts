@@ -383,6 +383,16 @@ const manualResources: Resource = {
             notCompared: '未比對',
           },
           cartResultColumn: '購物車結果',
+          grading: {
+            answer: '回覆 {{number}}',
+            hideTranscript: '收合',
+            input: '送出的本場對話',
+            instructions: '評分指示',
+            noAnswer: '模型沒有回傳內容。',
+            noTranscript: '沒有紀錄。重新評分一次就會記下來。',
+            showTranscript: '查看',
+            transcript: '評分 prompt 與回覆',
+          },
           chat: {
             accepted: '接受了提案',
             acceptIncomplete: '選擇接受提案',

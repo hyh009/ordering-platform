@@ -384,6 +384,8 @@ export type AiOrderingEvalModelGradeDto = {
   /** False when another model or standard than today's graded it. */
   comparable: boolean;
 };
+  /** Why the guest test is invalid, when the model said. */
+  guestReason?: string;
 
 export type AiOrderingEvalConversationGradingDetailDto =
   AiOrderingEvalConversationGradingDto & {
@@ -396,6 +398,8 @@ export type AiOrderingEvalConversationGradingDetailDto =
 export const aiOrderingEvalGradingStatuses = [
   'running',
   'finished',
+    /** The result in use's; an admin's result has none. */
+    guestReason?: string;
   /** Stopped by an unexpected error. */
   'failed',
   /** The server stopped while it was running. */
@@ -681,6 +685,16 @@ export type AiOrderingEvalConversationDetailDto = Omit<
     error: string;
   }[];
   finalOwnCart: AiOrderingEvalCartLineDto[];
+  /**
+   * What the latest grading attempt sent the grading model, and its raw
+   * answers. Absent on conversations graded before these were stored.
+   */
+  gradingTranscript?: {
+    instructions: string;
+    input: string;
+    answers: string[];
+    at: string;
+  };
   /** Absent when the goal does not say how the cart should end. */
   expectedFinalCart?: AiOrderingEvalExpectedLineDto[];
   /**

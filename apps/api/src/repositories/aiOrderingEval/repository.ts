@@ -12,6 +12,7 @@ import type {
   AiOrderingEvalAdminGrade,
   AiOrderingEvalConversationEntity,
   AiOrderingEvalConversationGrading,
+  AiOrderingEvalGradingTranscript,
   AiOrderingEvalConversationSummary,
   AiOrderingEvalModelGrade,
   AiOrderingEvalRunCounts,
@@ -144,6 +145,11 @@ export type AiOrderingEvalConversationRepository = {
   saveGradeFailure(
     conversationId: string,
     failure: NonNullable<AiOrderingEvalConversationGrading['failure']>,
+  ): Promise<void>;
+  /** Replaces the earlier attempt's. */
+  saveGradingTranscript(
+    conversationId: string,
+    transcript: AiOrderingEvalGradingTranscript,
   ): Promise<void>;
   /** `null` removes the admin's result. */
   saveAdminGrade(

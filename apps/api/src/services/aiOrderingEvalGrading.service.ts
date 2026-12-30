@@ -252,10 +252,9 @@ export class AiOrderingEvalGradingService {
     model: AiOrderingTextModel,
     progress: AiOrderingEvalRunGrading,
   ): Promise<void> {
-    const messages = [
-      new SystemMessage(prompt.text),
-      new HumanMessage(buildGradingInput(conversation, run.menu)),
-    ];
+    const input = buildGradingInput(conversation, run.menu);
+    const messages = [new SystemMessage(prompt.text), new HumanMessage(input)];
+    const answers: string[] = [];
     let usage: AiOrderingTokenUsage | undefined;
     const ask = async () => {
       progress.usage.calls += 1;
@@ -276,7 +275,10 @@ export class AiOrderingEvalGradingService {
         progress.usage.callsWithoutUsage += 1;
       }
 
-      return extractText(answer.content);
+      const text = extractText(answer.content);
+      answers.push(text);
+
+      return text;
     };
     const read = (text: string) =>
       parseGradingResponse(
@@ -288,17 +290,27 @@ export class AiOrderingEvalGradingService {
 
     // An answer that cannot be read is asked for once more. A failed call is
     // not: the model library retries those itself.
-    const first = await ask();
     let result: ReturnType<typeof read>;
 
     try {
-      result = read(first);
-    } catch (error) {
-      logger.warn(
-        { err: error, runId: run.id, conversationId: conversation.id },
-        'AI ordering eval grading answer could not be read, asking again',
-      );
-      result = read(await ask());
+      const first = await ask();
+
+      try {
+        result = read(first);
+      } catch (error) {
+        logger.warn(
+          { err: error, runId: run.id, conversationId: conversation.id },
+          'AI ordering eval grading answer could not be read, asking again',
+        );
+        result = read(await ask());
+      }
+    } finally {
+      await this.deps.conversations.saveGradingTranscript(conversation.id, {
+        instructions: prompt.text,
+        input,
+        answers,
+        at: this.deps.now(),
+      });
     }
 
     await this.deps.conversations.saveModelGrade(

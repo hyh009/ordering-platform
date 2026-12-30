@@ -38,6 +38,8 @@ export type AiOrderingEvalProblem = {
 export type AiOrderingEvalGradeResult = {
   guestValid: boolean;
   problems: AiOrderingEvalProblem[];
+  /** Why the grading model found the guest test invalid. Its results only. */
+  guestReason?: string;
 };
 
 /** A model's result, with what it was graded by. */
@@ -66,6 +68,19 @@ export type AiOrderingEvalConversationGrading = {
 };
 
 /** The latest grading pass over a run. */
+/**
+ * What the latest grading attempt sent and got back, super admin only. Stored
+ * as sent: the prompt format changes, so it cannot be rebuilt later. Kept when
+ * the attempt failed.
+ */
+export type AiOrderingEvalGradingTranscript = {
+  instructions: string;
+  input: string;
+  /** One raw answer per call that returned. */
+  answers: string[];
+  at: Date;
+};
+
 export type AiOrderingEvalRunGrading = {
   status: AiOrderingEvalGradingStatus;
   model: AiOrderingEvalModelChoice;
@@ -199,6 +214,8 @@ export type AiOrderingEvalConversationEntity = {
   error?: string;
   startedAt?: Date;
   finishedAt?: Date;
+  /** Apart from `grading`, which lists load. */
+  gradingTranscript?: AiOrderingEvalGradingTranscript;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -210,7 +227,13 @@ export type AiOrderingEvalConversationEntity = {
  */
 export type AiOrderingEvalConversationSummary = Omit<
   AiOrderingEvalConversationEntity,
-  'turns' | 'trace' | 'simulatorTrace' | 'invalidOutputs' | 'brief' | 'models'
+  | 'turns'
+  | 'trace'
+  | 'simulatorTrace'
+  | 'invalidOutputs'
+  | 'brief'
+  | 'models'
+  | 'gradingTranscript'
 > & { turnCount: number };
 
 /**

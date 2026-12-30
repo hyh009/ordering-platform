@@ -480,6 +480,22 @@ router.use(requireAuth, requireSuperAdmin());
  *                 required: [turnNumber, events, cartAfter]
  *                 properties:
  *                   turnNumber:
+ *             gradingTranscript:
+ *               type: object
+ *               description: The latest grading attempt's two messages and raw answers. Absent when none is stored.
+ *               required: [instructions, input, answers, at]
+ *               properties:
+ *                 instructions:
+ *                   type: string
+ *                 input:
+ *                   type: string
+ *                 answers:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 at:
+ *                   type: string
+ *                   format: date-time
  *                     type: integer
  *                   events:
  *                     type: array
@@ -725,6 +741,9 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: string
  *         problems:
  *           type: array
+ *         guestReason:
+ *           type: string
+ *           description: One conversation's read only. Why the grading model found the guest test invalid; `modelResult` carries the same field.
  *           description: One conversation's read only. The problems of the result in use.
  *           items:
  *             $ref: '#/components/schemas/AiOrderingEvalScoredProblem'
