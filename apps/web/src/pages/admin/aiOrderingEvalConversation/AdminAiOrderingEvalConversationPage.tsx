@@ -19,6 +19,7 @@ import { LoadingState } from '@/shared/components/LoadingState';
 import { Button } from '@/shared/components/ui/button';
 
 import { EvalGradeCard } from './EvalGradeCard';
+import { EvalGradingTranscript } from './EvalGradingTranscript';
 import { EvalProblemFormModal } from './EvalProblemFormModal';
 import { useAdminAiOrderingEvalConversationPageVM } from './useAdminAiOrderingEvalConversationPageVM';
 
@@ -128,6 +129,10 @@ export function AdminAiOrderingEvalConversationPage() {
           onEdit={vm.openProblem}
           onToggleGuestValid={() => void vm.toggleGuestValid()}
         />
+      )}
+      {vm.notice === 'in_progress' ||
+      conversation.grading.status === 'skipped' ? null : (
+        <EvalGradingTranscript transcript={conversation.gradingTranscript} />
       )}
       {vm.editingProblem ? (
         <EvalProblemFormModal

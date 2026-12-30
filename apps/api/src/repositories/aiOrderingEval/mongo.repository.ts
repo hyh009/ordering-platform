@@ -63,6 +63,7 @@ const conversationEntityKeys = [
   'simulatorTrace',
   'grading',
   'error',
+  'gradingTranscript',
   'startedAt',
   'finishedAt',
   'createdAt',
@@ -403,6 +404,13 @@ export const aiOrderingEvalConversationMongoRepository: AiOrderingEvalConversati
     },
 
     async saveAdminGrade(conversationId, admin) {
+    async saveGradingTranscript(conversationId, gradingTranscript) {
+      await AiOrderingEvalConversationMongoModel.updateOne(
+        { id: conversationId },
+        { $set: { gradingTranscript } },
+      );
+    },
+
       await AiOrderingEvalConversationMongoModel.updateOne(
         { id: conversationId },
         admin

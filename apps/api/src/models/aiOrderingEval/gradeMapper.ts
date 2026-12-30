@@ -117,6 +117,7 @@ function toModelGradeDto(
 ): AiOrderingEvalModelGradeDto {
   return {
     guestValid: grade.guestValid,
+    ...(grade.guestReason ? { guestReason: grade.guestReason } : {}),
     score: score(grade),
     problems: toProblemDtos(grade.problems),
     model: { ...grade.model },
@@ -144,7 +145,10 @@ export function toAiOrderingEvalConversationGradingDetailDto(
   return {
     ...summary,
     ...(summary.status === 'graded' && result
-      ? { problems: toProblemDtos(result.problems) }
+      ? {
+          problems: toProblemDtos(result.problems),
+          ...(result.guestReason ? { guestReason: result.guestReason } : {}),
+        }
       : {}),
     ...(latest ? { modelResult: toModelGradeDto(latest) } : {}),
   };

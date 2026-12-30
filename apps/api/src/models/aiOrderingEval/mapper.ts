@@ -156,6 +156,14 @@ export function toAiOrderingEvalConversationDetailDto(
       turnCount: conversation.turns.length,
     }),
     goal: conversation.goal,
+    ...(conversation.gradingTranscript
+      ? {
+          gradingTranscript: {
+            ...conversation.gradingTranscript,
+            at: conversation.gradingTranscript.at.toISOString(),
+          },
+        }
+      : {}),
     seed: conversation.goal.seed,
     models: { ...conversation.models },
     ...(conversation.brief !== undefined ? { brief: conversation.brief } : {}),

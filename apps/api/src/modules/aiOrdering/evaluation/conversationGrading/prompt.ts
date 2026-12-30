@@ -74,6 +74,7 @@ function renderAnswerFormat(types: AiOrderingEvalProblemType[]): string {
   return [
     '回覆一個 JSON 物件：',
     '- guestValid：顧客有照目標好好扮演就填 true，沒有就填 false。',
+    '- guestReason：guestValid 填 false 時，用繁體中文一句話說明顧客哪裡沒照目標扮演；填 true 時填 null。',
     '- problems：問題清單，沒有問題時是空陣列。每個問題包含：',
     `  - type：問題種類代號。${types.map((type) => `${type.id}＝${type.name}`).join('、')}。`,
     `  - level：small（小）、medium（中）或 large（大）。${names(withLevels)}要填。其他問題填 null。`,
@@ -281,7 +282,7 @@ function renderResponse(response: AiOrderingResponse, names: Names): string[] {
       return [
         reply,
         response.confirmationRequired
-          ? '提案卡：'
+          ? '提案卡（等顧客接受，尚未生效）：'
           : '提案卡（直接套用到購物車）：',
         ...response.operations.flatMap((operation) =>
           renderOperation(operation, names),
@@ -363,7 +364,7 @@ function renderTurn(turn: SimulatorTurnRecord, names: Names): string {
   return [
     `### 第 ${turn.turnNumber} 回合`,
     ...lines,
-    '這回合後的購物車：',
+    '這回合後的購物車（不含尚未接受的提案）：',
     ...renderCart(turn.cartAfter, names),
   ].join('\n');
 }

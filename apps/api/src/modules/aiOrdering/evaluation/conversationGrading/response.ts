@@ -36,6 +36,7 @@ export function gradingResponseSchema(
 ): Record<string, unknown> {
   return strictObject({
     guestValid: { type: 'boolean' },
+    guestReason: nullable({ type: 'string' }),
     problems: {
       type: 'array',
       items: strictObject({
@@ -78,6 +79,11 @@ const answerSchema = (turnCount: number) => {
 
   return z.object({
     guestValid: z.boolean(),
+    guestReason: z
+      .string()
+      .trim()
+      .transform(cut(AI_ORDERING_EVAL_GRADE_LIMITS.reasonLength))
+      .nullish(),
     problems: z
       .array(
         z
@@ -126,6 +132,9 @@ export function parseGradingResponse(
 
   return {
     guestValid: answer.guestValid,
+    ...(!answer.guestValid && answer.guestReason
+      ? { guestReason: answer.guestReason }
+      : {}),
     problems: answer.problems.map(({ product, kind, ...problem }) => {
       // The answer's two fields are the stored one: which is read is the type's.
       const countedPer = types.find(

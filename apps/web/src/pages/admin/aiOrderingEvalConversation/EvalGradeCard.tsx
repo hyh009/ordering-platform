@@ -138,6 +138,7 @@ export function EvalGradeCard({
                   )
                 : null
             }
+            guestReason={grading.guestReason}
             guestValid={grading.guestValid ?? true}
             score={grading.score ?? 0}
           >
@@ -179,6 +180,7 @@ export function EvalGradeCard({
               'admin.aiOrderingEval.grading.modelResult',
               'Model’s latest result',
             )}
+            guestReason={comparison.guestReason}
             guestValid={comparison.guestValid}
             score={comparison.score}
           >
@@ -220,11 +222,13 @@ function Result({
   heading,
   score,
   guestValid,
+  guestReason,
   children,
 }: {
   heading: string | null;
   score: number;
   guestValid: boolean;
+  guestReason: string | undefined;
   children: ReactNode;
 }) {
   const { tDefault } = useAppTranslation();
@@ -256,6 +260,9 @@ function Result({
           </Badge>
         )}
       </p>
+      {!guestValid && guestReason ? (
+        <p className="text-muted-foreground wrap-anywhere">{guestReason}</p>
+      ) : null}
       {children}
     </div>
   );
