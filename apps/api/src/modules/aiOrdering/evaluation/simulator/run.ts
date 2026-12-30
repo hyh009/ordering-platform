@@ -25,6 +25,7 @@ import {
   buildProposalCard,
   checkCardAction,
 } from '@src/modules/aiOrdering/evaluation/simulator/card';
+import { createCardStyles } from '@src/modules/aiOrdering/evaluation/simulator/cardStyle';
 import {
   SimulatorConversationFull,
   SimulatorDecisionRefused,
@@ -43,6 +44,7 @@ import {
   renderAssistantEntry,
   renderCardPress,
   renderCardProblem,
+  renderCardRetry,
   renderSimulatorPrompt,
 } from '@src/modules/aiOrdering/evaluation/simulator/view';
 import { extractText } from '@src/modules/aiOrdering/runtime/model';
@@ -199,6 +201,7 @@ export async function runSimulatedConversation(
   const notesText = SIMULATOR_NOTES[goal.locale];
   const brief = renderSimulatorBrief(goal, menu);
   const goalCart = shownGoalCart(goal, options.menu);
+  const cardStyleOf = createCardStyles(options.pickMode ?? 'alternate', goal);
   const budget =
     goal.maxTurns ?? options.turnBudget ?? SIMULATOR_DEFAULT_TURN_BUDGET;
   const simulatorTimeoutMs =
@@ -269,6 +272,7 @@ export async function runSimulatedConversation(
     events: SimulatorTurnEvent[],
     proposal: PendingProposal,
     resolvedChoices: SimulatorResolvedChoice[],
+    messageFollows: boolean,
   ) => {
     spendRun();
     const started = now();
@@ -290,6 +294,7 @@ export async function runSimulatedConversation(
       decision: 'accept',
       ...(resolvedChoices.length > 0 ? { resolvedChoices } : {}),
       ...(result.reply ? { reply: result.reply } : {}),
+      ...(messageFollows ? { messageFollows: true } : {}),
       durationMs: now() - started,
     });
 
@@ -372,11 +377,15 @@ export async function runSimulatedConversation(
     attempts: number;
     durationMs: number;
   }> => {
+    const cardStyle =
+      card && pendingProposal
+        ? cardStyleOf(pendingProposal.proposalId, card)
+        : 'either';
     const prompt = renderSimulatorPrompt({
       menu,
       transcript,
       cart,
-      pending: waitingOn(card),
+      pending: { ...waitingOn(card), cardStyle },
       ...(goalCart ? { goalDiff: diffGoalCart(goalCart, cart, menu) } : {}),
       ...(taskNumber
         ? { oneOffTask: { number: taskNumber, notes: guestNotes } }
@@ -483,7 +492,9 @@ export async function runSimulatedConversation(
 
       messages.push(
         new AIMessage(raw),
-        new HumanMessage(notesText.cardInvalid(problems)),
+        new HumanMessage(
+          renderCardRetry(card, check.problems, goal.locale, cardStyle),
+        ),
       );
     }
 
@@ -508,7 +519,12 @@ export async function runSimulatedConversation(
 
     if (press && proposal) {
       transcript.push({ who: 'guest', text: press.line });
-      await accept(events, proposal, press.resolvedChoices);
+      await accept(
+        events,
+        proposal,
+        press.resolvedChoices,
+        !reply.leaves && Boolean(reply.message),
+      );
     }
 
     // Ending sends nothing: text beside the marker stays in the record only.
@@ -516,8 +532,8 @@ export async function runSimulatedConversation(
       throw new SimulatorStop('done');
     }
 
-    // Accepting sends no message, so text beside [ACCEPT] is dropped.
-    const message = press ? '' : reply.message;
+    // Text beside [ACCEPT] goes after the accept, as its own message.
+    const { message } = reply;
 
     if (message) {
       const option = pendingChoices?.options.find(

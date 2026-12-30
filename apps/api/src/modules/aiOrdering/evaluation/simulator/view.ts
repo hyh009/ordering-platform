@@ -5,8 +5,8 @@
  * The guest model cannot press anything, so what the assistant's last reply
  * offers is written out under it: it writes [ACCEPT] for a proposal card and
  * code presses for it, and a reply matching an option's text presses that
- * option. The pick marker is still understood (see output.ts) but no text
- * here teaches it: a guest with a choice to make types it to the assistant.
+ * option. Whether the pick marker (see output.ts) is taught under a card with
+ * choices, and after a blocked accept, depends on its style (cardStyle.ts).
  *
  * The labels and markers of a card or question appear only while it is waiting:
  * a marker the guest reads is a marker it writes. Past ones are plain records.
@@ -16,12 +16,18 @@
  * one-off task, it shows the guest the last note it wrote to itself.
  */
 
+import {
+  hasOpenRequiredChoice,
+  openChoices,
+} from '@src/modules/aiOrdering/evaluation/simulator/card';
+
 import type { AiOrderingResponse, SupportedLocale } from '@repo/shared';
 import type {
   CardProblem,
   CardProblemKind,
   ProposalCard,
 } from '@src/modules/aiOrdering/evaluation/simulator/card';
+import type { SimulatorCardStyle } from '@src/modules/aiOrdering/evaluation/simulator/cardStyle';
 import type { GoalDiffLine } from '@src/modules/aiOrdering/evaluation/simulator/goalDiff';
 import type { SimulatorMenu } from '@src/modules/aiOrdering/evaluation/simulator/menu';
 import type {
@@ -42,6 +48,8 @@ export type SimulatorTranscriptEntry =
 export type SimulatorPending = {
   /** A proposal waiting for the guest to accept it or type something. */
   card?: ProposalCard;
+  /** How the card's options are to be chosen; `either` when left out. */
+  cardStyle?: SimulatorCardStyle;
   question?: { question: string; labels: string[] };
   /** Names of the products the reply listed. */
   products?: string[];
@@ -108,10 +116,38 @@ const LABELS = {
       update_own_item: '修改',
       remove_own_item: '移除',
     },
-    closingCard:
-      '助理剛給你一張提案卡：對就回 [ACCEPT]，不對就打字說要改什麼。',
-    closingOpenChoice:
-      '助理剛給你一張提案卡，還有必選的選項沒選：打字告訴助理你要哪個。',
+    closingCard: {
+      either: [
+        '助理剛給你一張提案卡。下面選一種回：',
+        '1. 照卡片買：回 [ACCEPT]',
+        '2. 卡片上有想加或想換的選項：回 [ACCEPT]，並在下面一行一個寫 [PICK 商品 > 選項名稱 > 你要的]',
+        '3. 不按接受：打字說你要什麼，也可以直接跟助理說選項要什麼，讓它直接更新提案卡',
+      ].join('\n'),
+      click: [
+        '助理剛給你一張提案卡。下面選一種回：',
+        '1. 照卡片買：回 [ACCEPT]',
+        '2. 卡片上有想加或想換的選項：回 [ACCEPT]，並在下面一行一個寫 [PICK 商品 > 選項名稱 > 你要的]',
+        '3. 不按接受：打字說你要什麼',
+      ].join('\n'),
+      talk: [
+        '助理剛給你一張提案卡。下面選一種回：',
+        '1. 照卡片買：回 [ACCEPT]',
+        '2. 不按接受：打字說你要什麼，也可以直接跟助理說選項要什麼，讓它直接更新提案卡',
+      ].join('\n'),
+    },
+    closingPlainCard: [
+      '助理剛給你一張提案卡。下面選一種回：',
+      '1. 照卡片買：回 [ACCEPT]',
+      '2. 不按接受：打字說你要什麼',
+    ].join('\n'),
+    closingOpenChoice: {
+      click: [
+        '助理剛給你一張提案卡，還有必選的選項沒選。下面選一種回：',
+        '1. 要買：回 [ACCEPT]，並在下面一行一個寫 [PICK 商品 > 選項名稱 > 你要的]',
+        '2. 不按接受：打字說你要什麼',
+      ].join('\n'),
+      talk: '助理剛給你一張提案卡，還有必選的選項沒選。打字說你要什麼，選項也直接跟助理說，讓它更新提案卡。',
+    },
     closingQuestion: '助理剛問你一個選項題：照其中一個選項的字回，或直接打字。',
     closingFirst: '請說第一句話。',
   },
@@ -175,10 +211,38 @@ const LABELS = {
       update_own_item: 'change',
       remove_own_item: 'remove',
     },
-    closingCard:
-      'The assistant just gave you a proposal card: reply [ACCEPT] if it is right, or type what to change.',
-    closingOpenChoice:
-      'The assistant just gave you a proposal card with a required choice not made yet: type to the assistant which one you want.',
+    closingCard: {
+      either: [
+        'The assistant just gave you a proposal card. Reply in one of these ways:',
+        '1. Buy as the card shows: reply [ACCEPT]',
+        '2. The card has an option you want to add or change: reply [ACCEPT], and below it one line each [PICK item > choice name > what you want]',
+        '3. Without accepting: type what you want; you can also tell the assistant which options you want and have it update the card',
+      ].join('\n'),
+      click: [
+        'The assistant just gave you a proposal card. Reply in one of these ways:',
+        '1. Buy as the card shows: reply [ACCEPT]',
+        '2. The card has an option you want to add or change: reply [ACCEPT], and below it one line each [PICK item > choice name > what you want]',
+        '3. Without accepting: type what you want',
+      ].join('\n'),
+      talk: [
+        'The assistant just gave you a proposal card. Reply in one of these ways:',
+        '1. Buy as the card shows: reply [ACCEPT]',
+        '2. Without accepting: type what you want; you can also tell the assistant which options you want and have it update the card',
+      ].join('\n'),
+    },
+    closingPlainCard: [
+      'The assistant just gave you a proposal card. Reply in one of these ways:',
+      '1. Buy as the card shows: reply [ACCEPT]',
+      '2. Without accepting: type what you want',
+    ].join('\n'),
+    closingOpenChoice: {
+      click: [
+        'The assistant just gave you a proposal card with a required choice not made yet. Reply in one of these ways:',
+        '1. To buy: reply [ACCEPT], and below it one line each [PICK item > choice name > what you want]',
+        '2. Without accepting: type what you want',
+      ].join('\n'),
+      talk: 'The assistant just gave you a proposal card with a required choice not made yet. Type what you want, and tell the assistant the options too, so it updates the card.',
+    },
     closingQuestion:
       'The assistant just asked you an option question: reply with the text of one option, or just type.',
     closingFirst: 'Say your first message.',
@@ -284,32 +348,28 @@ type CardProblemRenderers = {
 const CARD_PROBLEM_TEXT: Record<SupportedLocale, CardProblemRenderers> = {
   'zh-TW': {
     no_card: () => '現在沒有提案卡，直接打一則訊息就好',
-    pick_without_accept: () => '要指定選項，直接打字告訴助理你要哪個',
-    malformed_pick: (p) => `「${p.text}」看不懂，直接打字告訴助理你要哪個`,
+    pick_without_accept: () => '要指定選項，要和 [ACCEPT] 一起回',
+    malformed_pick: (p) =>
+      `「${p.text}」看不懂，格式是 [PICK 商品 > 選項名稱 > 你要的]`,
     unknown_item: (p) => `卡片上沒有「${p.item}」`,
     unknown_choice: (p) => `「${p.item}」沒有「${p.choice}」這個選項`,
     unknown_option: (p) =>
       `「${p.item}」的「${p.choice}」沒有「${p.option}」可選`,
-    choice_open: (p) =>
-      `「${p.item}」的「${p.choice}」還沒選，打字告訴助理你要哪個`,
-    too_few: (p) =>
-      `「${p.item}」的「${p.choice}」至少要選 ${p.min} 個，打字告訴助理你要哪些`,
+    choice_open: (p) => `「${p.item}」的「${p.choice}」還沒選`,
+    too_few: (p) => `「${p.item}」的「${p.choice}」至少要選 ${p.min} 個`,
     too_many: (p) => `「${p.item}」的「${p.choice}」最多只能選 ${p.max} 個`,
   },
   en: {
     no_card: () => 'there is no proposal card now, just type one message',
-    pick_without_accept: () =>
-      'to choose an option, just type to the assistant which one you want',
+    pick_without_accept: () => 'to choose an option, send it with [ACCEPT]',
     malformed_pick: (p) =>
-      `"${p.text}" could not be read; just type to the assistant which option you want`,
+      `"${p.text}" could not be read; the format is [PICK item > choice name > what you want]`,
     unknown_item: (p) => `"${p.item}" is not on the card`,
     unknown_choice: (p) => `"${p.item}" has no choice "${p.choice}"`,
     unknown_option: (p) =>
       `"${p.choice}" of "${p.item}" does not offer "${p.option}"`,
-    choice_open: (p) =>
-      `"${p.choice}" of "${p.item}" is not chosen; type to the assistant which one you want`,
-    too_few: (p) =>
-      `"${p.choice}" of "${p.item}" needs at least ${p.min}; type to the assistant which ones you want`,
+    choice_open: (p) => `"${p.choice}" of "${p.item}" is not chosen`,
+    too_few: (p) => `"${p.choice}" of "${p.item}" needs at least ${p.min}`,
     too_many: (p) => `"${p.choice}" of "${p.item}" takes at most ${p.max}`,
   },
 };
@@ -322,6 +382,57 @@ export function renderCardProblem<Kind extends CardProblemKind>(
     CARD_PROBLEM_TEXT[locale][problem.kind];
 
   return render(problem);
+}
+
+/**
+ * The message after a card action the card would not take. An accept blocked by
+ * an open choice also gets what each one offers and the lines to reply with.
+ * Those cover every choice open on the card, picked last time or not: nothing
+ * of that reply was sent.
+ */
+export function renderCardRetry(
+  card: ProposalCard | null,
+  problems: CardProblem[],
+  locale: SupportedLocale,
+  style: SimulatorCardStyle,
+): string {
+  const notes = SIMULATOR_NOTES[locale];
+  const labels = LABELS[locale];
+  const describe = (list: CardProblem[]) =>
+    list.map((problem) => renderCardProblem(problem, locale));
+
+  if (!card || !problems.some((problem) => problem.kind === 'choice_open')) {
+    return notes.cardInvalid(describe(problems));
+  }
+
+  // Two lines of one product read the same, so they are asked for once.
+  const open = [
+    ...new Map(
+      openChoices(card).map((entry) => [
+        JSON.stringify([entry.item, entry.choice.label]),
+        entry,
+      ]),
+    ).values(),
+  ];
+
+  const others = describe(
+    problems.filter((problem) => problem.kind !== 'choice_open'),
+  );
+  const lines = open.map(({ item, choice }) =>
+    notes.openLine(
+      item,
+      choice.label,
+      choice.options.map((option) => option.label).join(labels.listSeparator),
+    ),
+  );
+
+  return style === 'talk'
+    ? notes.cardOpenTalk(others, lines)
+    : notes.cardOpen(
+        others,
+        lines,
+        open.map(({ item, choice }) => notes.pickLine(item, choice.label)),
+      );
 }
 
 /** An assistant reply as the history keeps it. */
@@ -401,14 +512,18 @@ function renderClosingLine(
   const labels = LABELS[locale];
 
   if (pending.card) {
-    const open = pending.card.items.some((item) =>
-      item.choices.some(
-        (choice) => choice.selectedOptionIds.length < choice.minSelect,
-      ),
+    const style = pending.cardStyle ?? 'either';
+
+    // A card with a required choice open cannot be accepted without picks.
+    if (hasOpenRequiredChoice(pending.card)) {
+      return labels.closingOpenChoice[style === 'talk' ? 'talk' : 'click'];
+    }
+
+    const choosable = pending.card.items.some(
+      (item) => item.choices.length > 0,
     );
 
-    // A card with a required choice open cannot be accepted yet.
-    return open ? labels.closingOpenChoice : labels.closingCard;
+    return choosable ? labels.closingCard[style] : labels.closingPlainCard;
   }
 
   if (pending.question) {
@@ -563,17 +678,63 @@ export function renderSimulatorPrompt(input: {
   return lines.join('\n');
 }
 
+/** How a blocked accept starts, ahead of the choices still open. */
+const BLOCKED_HEAD = {
+  'zh-TW': (others: string[]) =>
+    others.length
+      ? `你剛才按接受沒有成功：${others.join('；')}。\n還缺：`
+      : '你剛才按接受沒有成功，還缺：',
+  en: (others: string[]) =>
+    others.length
+      ? `Your accept did not go through: ${others.join('; ')}.\nStill missing:`
+      : 'Your accept did not go through. Still missing:',
+};
+
 /** Code's messages to the guest, in the goal's language. */
 export const SIMULATOR_NOTES = {
   'zh-TW': {
     cardInvalid: (problems: string[]) =>
       `你剛才對提案卡的操作沒有送出：${problems.join('；')}。請重新回覆。`,
+    cardOpen: (others: string[], open: string[], picks: string[]) =>
+      [
+        BLOCKED_HEAD['zh-TW'](others),
+        ...open,
+        '照這個格式重回，把「你要的」換成上面的選項：',
+        '[ACCEPT]',
+        ...picks,
+      ].join('\n'),
+    cardOpenTalk: (others: string[], open: string[]) =>
+      [BLOCKED_HEAD['zh-TW'](others), ...open, '打字告訴助理你要哪個。'].join(
+        '\n',
+      ),
+    openLine: (item: string, choice: string, options: string) =>
+      `- ${item}的${choice}（可選：${options}）`,
+    pickLine: (item: string, choice: string) =>
+      `[PICK ${item} > ${choice} > 你要的]`,
     retry: '你上一次沒有回任何內容。請打你要傳給助理的話。',
     retryWithCard: '你上一次沒有回任何內容。請照上面的提案卡回覆。',
   },
   en: {
     cardInvalid: (problems: string[]) =>
       `Your action on the proposal card was not sent: ${problems.join('; ')}. Reply again.`,
+    cardOpen: (others: string[], open: string[], picks: string[]) =>
+      [
+        BLOCKED_HEAD.en(others),
+        ...open,
+        'Reply again in this format, replacing "what you want" with one of the options above:',
+        '[ACCEPT]',
+        ...picks,
+      ].join('\n'),
+    cardOpenTalk: (others: string[], open: string[]) =>
+      [
+        BLOCKED_HEAD.en(others),
+        ...open,
+        'Type to the assistant which one you want.',
+      ].join('\n'),
+    openLine: (item: string, choice: string, options: string) =>
+      `- ${choice} of ${item} (options: ${options})`,
+    pickLine: (item: string, choice: string) =>
+      `[PICK ${item} > ${choice} > what you want]`,
     retry: 'Your last reply was empty. Type what you send to the assistant.',
     retryWithCard:
       'Your last reply was empty. Reply to the proposal card above.',

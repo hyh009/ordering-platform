@@ -482,6 +482,12 @@ const manualResources: Resource = {
             talking: '說話方式',
           },
           guestModel: '顧客模型',
+          pickMode: {
+            alternate: '輪流',
+            click: '全按',
+            label: '顧客怎麼選選項',
+            talk: '全講',
+          },
           inProgress:
             '這段對話還沒結束。每一回合完成後就會存下來，模型呼叫要等整段對話結束才會存。重新載入可看到最新內容。',
           knob: {

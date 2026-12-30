@@ -106,6 +106,12 @@ export const aiOrderingEvalGoalSchema = z.object({
   maxTurns: z.number().int().min(1).max(100).optional(),
 });
 
+/**
+ * How the simulated guest is told to choose a proposal card's options: taking
+ * turns, on the card, or by typing to the assistant.
+ */
+export const aiOrderingEvalPickModes = ['alternate', 'click', 'talk'] as const;
+
 /** A provider route and model, as `AI_ORDERING_PROVIDER` / `_MODEL` name them. */
 const modelChoiceSchema = z.object({
   provider: evalIdSchema,
@@ -117,6 +123,8 @@ export const startAiOrderingEvalRunRequestSchema = z.object({
   goals: z.array(aiOrderingEvalGoalSchema).min(1).max(100),
   /** Assistant runs per conversation when a goal names none. */
   turnBudget: z.number().int().min(1).max(100).optional(),
+  /** `alternate` when left out. */
+  pickMode: z.enum(aiOrderingEvalPickModes).optional(),
   /** Either side falls back to the server's configured route. */
   models: z
     .object({
@@ -308,6 +316,7 @@ export type AiOrderingEvalConversationParams = z.infer<
 export type ListAiOrderingEvalRunsQuery = z.infer<
   typeof listAiOrderingEvalRunsQuerySchema
 >;
+export type AiOrderingEvalPickMode = (typeof aiOrderingEvalPickModes)[number];
 export type AiOrderingEvalRunStatus =
   (typeof aiOrderingEvalRunStatuses)[number];
 export type AiOrderingEvalConversationStatus =
@@ -375,6 +384,8 @@ export type AiOrderingEvalConversationGradingDto = {
 
 export type AiOrderingEvalModelGradeDto = {
   guestValid: boolean;
+  /** Why the guest test is invalid, when the model said. */
+  guestReason?: string;
   score: number;
   problems: AiOrderingEvalProblemDto[];
   model: AiOrderingEvalModelChoice;
@@ -384,11 +395,11 @@ export type AiOrderingEvalModelGradeDto = {
   /** False when another model or standard than today's graded it. */
   comparable: boolean;
 };
-  /** Why the guest test is invalid, when the model said. */
-  guestReason?: string;
 
 export type AiOrderingEvalConversationGradingDetailDto =
   AiOrderingEvalConversationGradingDto & {
+    /** The result in use's; an admin's result has none. */
+    guestReason?: string;
     /** The problems of the result in use: the admin's, else the model's. */
     problems?: AiOrderingEvalProblemDto[];
     /** The model's latest result. */
@@ -398,8 +409,6 @@ export type AiOrderingEvalConversationGradingDetailDto =
 export const aiOrderingEvalGradingStatuses = [
   'running',
   'finished',
-    /** The result in use's; an admin's result has none. */
-    guestReason?: string;
   /** Stopped by an unexpected error. */
   'failed',
   /** The server stopped while it was running. */
@@ -450,6 +459,8 @@ export type AiOrderingEvalRunSummaryDto = {
     simulator: AiOrderingEvalModelChoice;
   };
   turnBudget?: number;
+  /** Absent on runs stored before it could be chosen. */
+  pickMode?: AiOrderingEvalPickMode;
   goalCount: number;
   /** The run's conversations by status, counted when read. */
   counts: Record<AiOrderingEvalConversationStatus, number>;
@@ -588,6 +599,8 @@ export type AiOrderingEvalTurnEventDto =
         optionIds: string[];
       }[];
       reply?: string;
+      /** Text written beside the accept was to be sent after it. */
+      messageFollows?: boolean;
       durationMs: number;
     }
   | {
@@ -672,6 +685,16 @@ export type AiOrderingEvalConversationDetailDto = Omit<
   'grading'
 > & {
   grading: AiOrderingEvalConversationGradingDetailDto;
+  /**
+   * What the latest grading attempt sent the grading model, and its raw
+   * answers. Absent on conversations graded before these were stored.
+   */
+  gradingTranscript?: {
+    instructions: string;
+    input: string;
+    answers: string[];
+    at: string;
+  };
   goal: AiOrderingEvalGoal;
   seed: number;
   models: { simulator?: string; assistant?: string };
@@ -685,16 +708,6 @@ export type AiOrderingEvalConversationDetailDto = Omit<
     error: string;
   }[];
   finalOwnCart: AiOrderingEvalCartLineDto[];
-  /**
-   * What the latest grading attempt sent the grading model, and its raw
-   * answers. Absent on conversations graded before these were stored.
-   */
-  gradingTranscript?: {
-    instructions: string;
-    input: string;
-    answers: string[];
-    at: string;
-  };
   /** Absent when the goal does not say how the cart should end. */
   expectedFinalCart?: AiOrderingEvalExpectedLineDto[];
   /**

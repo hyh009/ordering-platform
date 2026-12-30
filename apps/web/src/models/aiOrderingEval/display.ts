@@ -8,6 +8,7 @@ import type {
   EvalCartGrade,
   EvalConversationStatus,
   EvalGoal,
+  EvalPickMode,
   EvalProblemLevel,
   EvalRuleAction,
   EvalRunStatus,
@@ -36,6 +37,21 @@ export const EVAL_STATUS_LABELS: Record<
     fallback: 'Interrupted',
   },
   failed: { key: 'admin.aiOrderingEval.status.failed', fallback: 'Failed' },
+};
+
+export const EVAL_PICK_MODE_LABELS: Record<EvalPickMode, Message> = {
+  alternate: {
+    key: 'admin.aiOrderingEval.pickMode.alternate',
+    fallback: 'Alternate',
+  },
+  click: {
+    key: 'admin.aiOrderingEval.pickMode.click',
+    fallback: 'Always on the card',
+  },
+  talk: {
+    key: 'admin.aiOrderingEval.pickMode.talk',
+    fallback: 'Always by typing',
+  },
 };
 
 export const EVAL_PROBLEM_LEVEL_LABELS: Record<EvalProblemLevel, Message> = {

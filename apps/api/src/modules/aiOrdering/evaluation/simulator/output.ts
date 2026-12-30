@@ -14,10 +14,11 @@
  * Ending only ends the simulated conversation: no order is created and the
  * assistant is not told.
  *
- * The pick marker is still understood but not taught: nothing the guest reads
- * mentions it (see brief.ts and view.ts).
+ * The pick marker is taught only where a required choice is open (see
+ * view.ts); the brief does not mention it.
  *
- * Text beside [ACCEPT], [SUBMIT] or [END] is not sent to the assistant. There is
+ * Text beside [ACCEPT] is sent to the assistant after the card is accepted; text
+ * beside [SUBMIT] or [END] is not sent. There is
  * no marker for turning a card down: a guest who does not accept it writes
  * plain text, as they would to the assistant.
  *

@@ -6,7 +6,7 @@ import { EvalCard } from '@/features/admin/aiOrderingEval/components/EvalCard';
 import { EvalGoalView } from '@/features/admin/aiOrderingEval/components/EvalGoalView';
 import { EvalStorePicker } from '@/features/admin/aiOrderingEval/components/storePicker/EvalStorePicker';
 import { useEvalNames } from '@/features/admin/aiOrderingEval/components/useEvalNames';
-import { toEvalModelKey } from '@/models/aiOrderingEval';
+import { EVAL_PICK_MODE_LABELS, toEvalModelKey } from '@/models/aiOrderingEval';
 import { Breadcrumb } from '@/shared/components/Breadcrumb';
 import { ErrorState } from '@/shared/components/ErrorState';
 import { Field } from '@/shared/components/form/Field';
@@ -17,6 +17,8 @@ import { Input } from '@/shared/components/ui/input';
 
 import { GoalCoverage } from './GoalCoverage';
 import { useAdminAiOrderingEvalRunStartPageVM } from './useAdminAiOrderingEvalRunStartPageVM';
+
+import type { EvalPickMode } from '@/models/aiOrderingEval';
 
 export function AdminAiOrderingEvalRunStartPage() {
   const { tDefault } = useAppTranslation();
@@ -296,6 +298,27 @@ export function AdminAiOrderingEvalRunStartPage() {
                   value={vm.simulatorKey}
                   onValueChange={(key) => {
                     vm.form.setField('simulatorKey', key);
+                  }}
+                />
+              )}
+            />
+            <Field
+              label={tDefault(
+                'admin.aiOrderingEval.pickMode.label',
+                'How the guest picks options',
+              )}
+              renderControl={(id) => (
+                <OptionsSelect
+                  id={id}
+                  options={Object.entries(EVAL_PICK_MODE_LABELS).map(
+                    ([value, label]) => ({
+                      value,
+                      label: tDefault(label.key, label.fallback),
+                    }),
+                  )}
+                  value={vm.form.values.pickMode}
+                  onValueChange={(mode) => {
+                    vm.form.setField('pickMode', mode as EvalPickMode);
                   }}
                 />
               )}
