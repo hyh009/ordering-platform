@@ -165,7 +165,7 @@ describe('the grading input', () => {
             durationMs: 1,
           },
         ],
-        'budget_exceeded',
+        'error',
       );
 
       expect(input.includes('顧客：再一杯\n（助理沒有回覆）')).toBe(shown);
@@ -206,6 +206,13 @@ describe('the grading input', () => {
     ).not.toContain('再一杯');
   });
 
+  it('leaves out a message the turn limit kept from being sent', () => {
+    const events = [guest({ message: '再一杯' })];
+
+    expect(render(events, 'error')).toContain('顧客：再一杯\n（助理沒有回覆）');
+    expect(render(events, 'budget_exceeded')).not.toContain('再一杯');
+  });
+
   it('says the guest submitted, and not the text written beside it', () => {
     const input = render([
       guest({ message: '謝謝', leaves: true, submits: true }),
@@ -228,7 +235,7 @@ describe('the grading input', () => {
   });
 
   it.each([
-    ['budget_exceeded', '對話因回合用完而停止。'],
+    ['budget_exceeded', '對話超過回合上限，在這裡被停止。'],
     ['stalled', '對話因購物車多回合沒有變化而停止。'],
   ] as const)('says why a %s conversation stopped', (reason, line) => {
     expect(render([], reason)).toContain(line);
