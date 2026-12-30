@@ -1327,9 +1327,32 @@ describe('AI ordering user simulator', () => {
           [
             '你剛才按接受沒有成功，還缺：',
             '- 牛肉麵的辣度（可選：不辣、小辣、大辣）',
-            '打字告訴助理你要哪個。',
+            '打字告訴助理你要哪個，這次不要寫 [ACCEPT]。等助理給你填好選項的新提案卡，再寫 [ACCEPT]。',
           ].join('\n'),
         );
+      });
+
+      it('sends what a talking guest typed beside an early accept, and drops the accept', async () => {
+        const guest = scriptedGuest([
+          '一碗牛肉麵',
+          '辣度：小辣\n[ACCEPT]',
+          leave(),
+        ]);
+        const assistant = fakeAssistant([card('p1'), message('好的')]);
+
+        const record = await run(goal(), guest, assistant, {
+          pickMode: 'talk',
+        });
+
+        expect(assistant.sent).toEqual([
+          { message: '一碗牛肉麵' },
+          { message: '辣度：小辣' },
+        ]);
+        expect(record.invalidOutputs).toEqual([]);
+        expect(record.turns[1]!.events.map((event) => event.type)).toEqual([
+          'simulator',
+          'assistant',
+        ]);
       });
 
       it('takes a pick that fills the card, even from a talking guest', async () => {
@@ -1537,7 +1560,7 @@ describe('AI ordering user simulator', () => {
           `（空的）\n\n${HEADER}\n- 還沒加：白飯 x2\n- 還沒加：牛肉麵 x1\n\n`,
         );
         expect(after).toContain(
-          `${HEADER}\n- 數量不對：白飯 要 2，現在 1\n- 還沒加：牛肉麵 x1\n- 不該有的：香雞排 x1\n\n此輪助理的回覆，接著你要扮演顧客回覆這則訊息：`,
+          `${HEADER}\n- 數量不對：白飯 要 2，現在 1\n- 還沒加：牛肉麵 x1\n- 不該有的：香雞排 x1\n\n現在是第 2 輪。\n此輪助理的回覆，接著你要扮演顧客回覆這則訊息：`,
         );
       });
 
@@ -1618,16 +1641,15 @@ describe('AI ordering user simulator', () => {
         expect(prompts.join('\n')).not.toContain(HEADER);
       });
 
-      it('is headed as what is left after the steps along the way', async () => {
+      it('is headed the same when there is a step along the way', async () => {
         const [before] = await promptsFor(
           sampled({ steps: [step, { ...step, kind: 'landmine' }] }),
           [],
         );
 
         expect(before).toContain(
-          '離最後要買的還差（第 2 項先做完）：\n- 還沒加：白飯 x2\n- 還沒加：牛肉麵 x1\n\n',
+          `${HEADER}\n- 還沒加：白飯 x2\n- 還沒加：牛肉麵 x1\n\n`,
         );
-        expect(before).not.toContain(HEADER);
       });
     });
 
@@ -1666,7 +1688,7 @@ describe('AI ordering user simulator', () => {
         expect(await briefFor(riceGoal())).not.toContain('[NOTE]');
       });
 
-      it('shows the last note until a new one replaces it, and never sends it', async () => {
+      it('keeps every note under its turn, and never sends one', async () => {
         const guest = scriptedGuest([
           '再一碗白飯\n[NOTE] 已請助理再加一份',
           '有湯嗎',
@@ -1684,12 +1706,16 @@ describe('AI ordering user simulator', () => {
 
         expect(first).toContain('\n\n你的筆記：\n（還沒有）');
         expect(second).toContain(
-          '（空的）\n\n你的筆記：\n- 已請助理再加一份\n\n此輪助理的回覆，接著你要扮演顧客回覆這則訊息：',
+          '（空的）\n\n你的筆記：\n- 【第 1 輪】已請助理再加一份\n\n現在是第 2 輪。\n此輪助理的回覆，接著你要扮演顧客回覆這則訊息：',
         );
-        expect(second).toContain('你: 再一碗白飯\n');
-        // A turn without a note keeps the one there is.
-        expect(third).toContain('你的筆記：\n- 已請助理再加一份\n\n');
-        expect(fourth).toContain('你的筆記：\n- 第 2 項做完了\n\n');
+        expect(second).toContain('【第 1 輪】\n你: 再一碗白飯\n');
+        // A turn without a note adds none, and a later note hides no earlier one.
+        expect(third).toContain(
+          '你的筆記：\n- 【第 1 輪】已請助理再加一份\n\n',
+        );
+        expect(fourth).toContain(
+          '你的筆記：\n- 【第 1 輪】已請助理再加一份\n- 【第 3 輪】第 2 項做完了\n\n',
+        );
         expect(assistant.sent).toEqual([
           { message: '再一碗白飯' },
           { message: '有湯嗎' },
