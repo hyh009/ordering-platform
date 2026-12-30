@@ -115,6 +115,7 @@ const ZH_TW: BriefText = {
   notes: (task) => [
     `- 第 ${task} 項的一次性任務做到一半時，在回覆最後加一行筆記，寫接下來要補做什麼，例如：[NOTE] 第 ${task} 項還沒做完：那道菜要再請助理少一份`,
     `- 補做完後，再加一行筆記，例如：[NOTE] 第 ${task} 項做完了：那道菜多加的那一份已經拿掉`,
+    '- 筆記會全部留著給你看；寫了「做完了」的任務不用再做',
   ],
 };
 
@@ -187,6 +188,7 @@ const EN: BriefText = {
   notes: (task) => [
     `- When the one-off task in step ${task} is half done, end your reply with a line noting what you still have to do, for example: [NOTE] step ${task} not done yet: ask to take one of that dish off`,
     `- Once it is finished, add a line again, for example: [NOTE] step ${task} done: the extra one of that dish is gone`,
+    '- All your notes are kept and shown to you; a task noted as done need not be done again',
   ],
 };
 

@@ -35,14 +35,18 @@ import type {
   SimulatorResolvedChoice,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
-export type SimulatorTranscriptEntry =
+export type SimulatorTranscriptEntry = {
+  /** The turn it was said in; the history is headed by it. */
+  turn?: number | undefined;
+} & (
   | { who: 'guest'; text: string }
   | {
       who: 'assistant';
       text: string;
       /** What the reply offered, once it is no longer waiting. */
       record?: string;
-    };
+    }
+);
 
 /** What the assistant's last reply is waiting on, at most one of these. */
 export type SimulatorPending = {
@@ -93,11 +97,11 @@ const LABELS = {
     cart: '目前的購物車：',
     emptyCart: '（空的）',
     goalDiff: '目前的購物車離目標還差：',
-    goalDiffAfterTask: (task: number) =>
-      `離最後要買的還差（第 ${task} 項先做完）：`,
     noGoalDiff: '（沒有，都對了）',
     notes: '你的筆記：',
     noNotes: '（還沒有）',
+    turnHead: (turn: number) => `【第 ${turn} 輪】`,
+    currentTurn: (turn: number) => `現在是第 ${turn} 輪。`,
     missing: (item: string, quantity: number) =>
       `- 還沒加：${item} x${quantity}`,
     wrongQuantity: (item: string, wanted: number, have: number) =>
@@ -187,11 +191,11 @@ const LABELS = {
     cart: 'Current cart:',
     emptyCart: '(empty)',
     goalDiff: 'How the current cart still differs from your goal:',
-    goalDiffAfterTask: (task: number) =>
-      `Still missing for what you buy in the end (finish step ${task} first):`,
     noGoalDiff: '(nothing, it is all correct)',
     notes: 'Your notes:',
     noNotes: '(none yet)',
+    turnHead: (turn: number) => `[Turn ${turn}]`,
+    currentTurn: (turn: number) => `This is turn ${turn}.`,
     missing: (item: string, quantity: number) =>
       `- not added yet: ${item} x${quantity}`,
     wrongQuantity: (item: string, wanted: number, have: number) =>
@@ -596,10 +600,11 @@ export function renderSimulatorPrompt(input: {
   /** Absent for a goal whose prompt shows no difference. */
   goalDiff?: GoalDiffLine[];
   /**
-   * Exactly for a goal with a one-off task: its number in the brief, and the
-   * guest's current note. It also changes the difference's header.
+   * Exactly for a goal with a one-off task: the guest's notes so far.
    */
-  oneOffTask?: { number: number; notes: string[] };
+  oneOffTask?: { notes: { turn: number; text: string }[] };
+  /** The turn the guest is about to play. */
+  turnNumber?: number;
 }): string {
   const labels = LABELS[input.menu.locale];
   const lines: string[] = [labels.history];
@@ -614,7 +619,14 @@ export function renderSimulatorPrompt(input: {
     lines.push(labels.noHistory);
   }
 
+  let headedTurn: number | undefined;
+
   for (const entry of history) {
+    if (entry.turn !== undefined && entry.turn !== headedTurn) {
+      headedTurn = entry.turn;
+      lines.push(labels.turnHead(entry.turn));
+    }
+
     lines.push(
       `${entry.who === 'guest' ? labels.guest : labels.assistant}: ${entry.text}`,
     );
@@ -635,9 +647,7 @@ export function renderSimulatorPrompt(input: {
 
     lines.push(
       '',
-      input.oneOffTask
-        ? labels.goalDiffAfterTask(input.oneOffTask.number)
-        : labels.goalDiff,
+      labels.goalDiff,
       ...(diffLines.length ? diffLines : [labels.noGoalDiff]),
     );
   }
@@ -648,14 +658,23 @@ export function renderSimulatorPrompt(input: {
     lines.push(
       '',
       labels.notes,
-      ...(notes.length ? notes.map((note) => `- ${note}`) : [labels.noNotes]),
+      ...(notes.length
+        ? notes.map(({ turn, text }) => `- ${labels.turnHead(turn)}${text}`)
+        : [labels.noNotes]),
     );
   }
 
   if (latestReply) {
     const waiting = renderPending(input.pending, input.menu);
 
-    lines.push('', labels.latestReply, latestReply.text);
+    lines.push(
+      '',
+      ...(input.turnNumber === undefined
+        ? []
+        : [labels.currentTurn(input.turnNumber)]),
+      labels.latestReply,
+      latestReply.text,
+    );
 
     // An offer still waiting is written out in full instead of as a record.
     if (waiting.length) {
@@ -704,9 +723,11 @@ export const SIMULATOR_NOTES = {
         ...picks,
       ].join('\n'),
     cardOpenTalk: (others: string[], open: string[]) =>
-      [BLOCKED_HEAD['zh-TW'](others), ...open, '打字告訴助理你要哪個。'].join(
-        '\n',
-      ),
+      [
+        BLOCKED_HEAD['zh-TW'](others),
+        ...open,
+        '打字告訴助理你要哪個，這次不要寫 [ACCEPT]。等助理給你填好選項的新提案卡，再寫 [ACCEPT]。',
+      ].join('\n'),
     openLine: (item: string, choice: string, options: string) =>
       `- ${item}的${choice}（可選：${options}）`,
     pickLine: (item: string, choice: string) =>
@@ -729,7 +750,7 @@ export const SIMULATOR_NOTES = {
       [
         BLOCKED_HEAD.en(others),
         ...open,
-        'Type to the assistant which one you want.',
+        'Type to the assistant which one you want, without [ACCEPT]. Write [ACCEPT] once the assistant gives you a new card with the options filled in.',
       ].join('\n'),
     openLine: (item: string, choice: string, options: string) =>
       `- ${choice} of ${item} (options: ${options})`,

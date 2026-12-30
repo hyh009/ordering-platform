@@ -218,8 +218,8 @@ export async function runSimulatedConversation(
   /** Names of the products the last reply listed. */
   let listedProducts: string[] | null = null;
   const taskNumber = oneOffTaskNumber(goal);
-  /** What the last used reply with a note wrote; a new note replaces the old. */
-  let guestNotes: string[] = [];
+  /** Every note of the used replies: a later one must not hide a task done. */
+  const guestNotes: { turn: number; text: string }[] = [];
   let assistantRuns = 0;
   let stopReason: SimulatorStopReason = 'done';
   let stopDetail: string | undefined;
@@ -299,7 +299,11 @@ export async function runSimulatedConversation(
     });
 
     if (result.reply) {
-      transcript.push({ who: 'assistant', text: result.reply });
+      transcript.push({
+        who: 'assistant',
+        text: result.reply,
+        turn: turn?.turnNumber,
+      });
     }
   };
 
@@ -309,7 +313,7 @@ export async function runSimulatedConversation(
     answer: SimulatorChoiceAnswer | undefined,
   ) => {
     spendRun();
-    transcript.push({ who: 'guest', text: message });
+    transcript.push({ who: 'guest', text: message, turn: turn?.turnNumber });
     const started = now();
     const result = await assistantRun('send', (signal) =>
       assistant.send({ message, ...(answer ? { answer } : {}) }, { signal }),
@@ -323,7 +327,10 @@ export async function runSimulatedConversation(
       response,
       durationMs: now() - started,
     });
-    transcript.push(renderAssistantEntry(response, menu));
+    transcript.push({
+      ...renderAssistantEntry(response, menu),
+      turn: turn?.turnNumber,
+    });
     listedProducts =
       response.type === 'products'
         ? response.productIds.map((id) => menu.productName(id))
@@ -386,10 +393,9 @@ export async function runSimulatedConversation(
       transcript,
       cart,
       pending: { ...waitingOn(card), cardStyle },
+      turnNumber,
       ...(goalCart ? { goalDiff: diffGoalCart(goalCart, cart, menu) } : {}),
-      ...(taskNumber
-        ? { oneOffTask: { number: taskNumber, notes: guestNotes } }
-        : {}),
+      ...(taskNumber ? { oneOffTask: { notes: guestNotes } } : {}),
     });
     const messages: BaseMessage[] = [
       new SystemMessage(brief),
@@ -469,6 +475,19 @@ export async function runSimulatedConversation(
         };
       }
 
+      // Asked to type the options, a guest may type them and accept at once:
+      // the accept is dropped and what it typed is sent.
+      if (
+        cardStyle === 'talk' &&
+        parsed.reply.message &&
+        !parsed.reply.leaves &&
+        check.problems.every((problem) => problem.kind === 'choice_open')
+      ) {
+        const { card: _dropped, ...reply } = parsed.reply;
+
+        return { raw, reply, attempts: attempt, durationMs: now() - started };
+      }
+
       const problems = check.problems.map((problem) =>
         renderCardProblem(problem, goal.locale),
       );
@@ -515,10 +534,14 @@ export async function runSimulatedConversation(
       currentCard(),
     );
     events.push({ type: 'simulator', raw, reply, attempts, durationMs });
-    guestNotes = reply.notes ?? guestNotes;
+    for (const text of reply.notes ?? []) {
+      if (!guestNotes.some((note) => note.text === text)) {
+        guestNotes.push({ turn: turnNumber, text });
+      }
+    }
 
     if (press && proposal) {
-      transcript.push({ who: 'guest', text: press.line });
+      transcript.push({ who: 'guest', text: press.line, turn: turnNumber });
       await accept(
         events,
         proposal,
