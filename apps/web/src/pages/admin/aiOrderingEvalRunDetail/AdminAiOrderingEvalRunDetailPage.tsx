@@ -11,6 +11,7 @@ import { EvalCard } from '@/features/admin/aiOrderingEval/components/EvalCard';
 import { EvalCartMatchCard } from '@/features/admin/aiOrderingEval/components/EvalCartMatchCard';
 import { EvalUsageCard } from '@/features/admin/aiOrderingEval/components/EvalUsageCard';
 import {
+  EVAL_PICK_MODE_LABELS,
   EVAL_STOP_REASON_LABELS,
   formatEvalCost,
 } from '@/models/aiOrderingEval';
@@ -65,6 +66,20 @@ export function AdminAiOrderingEvalRunDetailPage() {
       label: tDefault('admin.aiOrderingEval.guestModel', 'Guest model'),
       value: `${run.models.simulator.provider}/${run.models.simulator.model}`,
     },
+    ...(run.pickMode
+      ? [
+          {
+            label: tDefault(
+              'admin.aiOrderingEval.pickMode.label',
+              'How the guest picks options',
+            ),
+            value: tDefault(
+              EVAL_PICK_MODE_LABELS[run.pickMode].key,
+              EVAL_PICK_MODE_LABELS[run.pickMode].fallback,
+            ),
+          },
+        ]
+      : []),
     {
       label: tDefault('admin.aiOrderingEval.promptVersion', 'Prompt version'),
       value: run.versionId,

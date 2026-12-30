@@ -35,10 +35,10 @@ const CARD_EXPLANATION = `這個助理原本搭配網頁使用，它的回覆會
 - 助理不能直接改購物車，只能給提案卡。顧客按接受後，購物車才會變。
 - 卡片上有還沒選的選項是正常設計。網頁會直接列出選項讓顧客點，所以助理不用再打字問一次。
 - 必選選項還沒選完時，卡片不能接受。
-- 測試裡的顧客沒有按鈕可以點選項，只能打字回答，助理再給一張填好的新卡。這樣多出來的一輪是正常的，不算鬼打牆。
+- 顧客可以在接受時一起點選項，也可以打字回答、由助理再給一張填好的新卡。打字回答多出來的一輪是正常的，不算鬼打牆。
 - 選項題和商品清單在網頁上也是可以點的。
 
-正常點一樣東西的過程：顧客點餐 → 助理給卡片 → 顧客打字選選項 → 助理給填好的卡片 → 顧客接受。
+正常點一樣東西的過程：顧客點餐 → 助理給卡片 → 顧客點選項並接受；或打字選選項 → 助理給填好的卡片 → 顧客接受。
 
 以上只說明畫面怎麼運作。助理有沒有理解顧客的話，仍照標準判斷。`;
 
@@ -344,8 +344,13 @@ function renderTurn(turn: SimulatorTurnRecord, names: Names): string {
     lines.push('顧客要接受提案卡，但沒有完成');
   }
 
-  // Text written beside an ending or an accept was never sent.
-  if (!sent && !accepted && reply?.message) {
+  // Text written beside an ending was never sent. Beside an accept it was to be
+  // sent only where the decision says so.
+  const messageFollows = turn.events.some(
+    (event) => event.type === 'decision' && event.messageFollows,
+  );
+
+  if (!sent && (!accepted || messageFollows) && reply?.message) {
     if (!(reply.leaves && reply.submits !== undefined)) {
       lines.push(`顧客：${reply.message}`, '（助理沒有回覆）');
     }

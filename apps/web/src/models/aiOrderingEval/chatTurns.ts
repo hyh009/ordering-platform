@@ -164,8 +164,13 @@ export function toEvalChatTurns(
       // text was sent and the run stopped before the answer.
       if (reply.leaves && reply.submits !== undefined) {
         items.push({ kind: 'unsent', text: reply.message });
-      } else if (!reply.card?.decisions.includes('accept')) {
-        // Accepting sends no message, so text written beside it was never seen.
+      } else if (
+        !reply.card?.decisions.includes('accept') ||
+        turn.events.some(
+          (event) => event.type === 'decision' && event.messageFollows,
+        )
+      ) {
+        // Beside an accept, text was to be sent only where the decision says so.
         items.push({ kind: 'guest', text: reply.message, answered: false });
       }
     }

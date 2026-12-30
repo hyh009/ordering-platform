@@ -62,15 +62,20 @@ describe('the start run page commands', () => {
     await commands.generateGoals(request);
 
     await expect(
-      commands.startRun(store.getState().batch!, {
-        assistant: model,
-        simulator: model,
-      }),
+      commands.startRun(
+        store.getState().batch!,
+        {
+          assistant: model,
+          simulator: model,
+        },
+        'talk',
+      ),
     ).resolves.toEqual({ status: 'started', runId: 'run-1' });
     expect(service.startRun).toHaveBeenCalledWith({
       storeId: 'a',
       goals: batch.goals,
       models: { assistant: model, simulator: model },
+      pickMode: 'talk',
     });
   });
 

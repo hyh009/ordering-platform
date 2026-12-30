@@ -12,6 +12,7 @@ import type {
   AiOrderingEvalRunDetailDto,
   AiOrderingEvalRunStatus,
   AiOrderingEvalRunSummaryDto,
+  AiOrderingEvalPickMode,
   AiOrderingEvalStopReason,
   AiOrderingEvalTurnDto,
   AiOrderingEvalUncoveredReason,
@@ -24,6 +25,7 @@ import type {
 export type EvalRunSummary = AiOrderingEvalRunSummaryDto;
 export type EvalRunDetail = AiOrderingEvalRunDetailDto;
 export type EvalRunStatus = AiOrderingEvalRunStatus;
+export type EvalPickMode = AiOrderingEvalPickMode;
 export type EvalConversationSummary = AiOrderingEvalConversationSummaryDto;
 export type EvalConversationDetail = AiOrderingEvalConversationDetailDto;
 export type EvalConversationStatus = AiOrderingEvalConversationStatus;

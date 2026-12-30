@@ -7,6 +7,7 @@
  */
 
 import type {
+  AiOrderingEvalPickMode,
   AiOrderingResponse,
   CartDto,
   PublicMenuDto,
@@ -233,7 +234,8 @@ export type SimulatorCardAction = {
 export type SimulatorReply = {
   /**
    * What the guest typed to the assistant; empty when it only ends or only
-   * accepts. Text beside [ACCEPT], [SUBMIT] or [END] is kept here but not sent.
+   * accepts. Text beside [ACCEPT] is sent after the accept; beside [SUBMIT] or
+   * [END] it is kept here but not sent.
    */
   message: string;
   /** The guest wrote an ending marker, [SUBMIT] or [END]. */
@@ -281,6 +283,11 @@ export type SimulatorTurnEvent =
       /** The choices the guest answered on the card, by id. */
       resolvedChoices?: SimulatorResolvedChoice[];
       reply?: string;
+      /**
+       * Text written beside the accept was to be sent after it. Stored records
+       * without it never sent that text.
+       */
+      messageFollows?: boolean;
       durationMs: number;
     }
   | {
@@ -348,6 +355,8 @@ export type SimulatorRunOptions = {
   menu: PublicMenuDto;
   /** Assistant runs allowed when the goal names none. Default 30. */
   turnBudget?: number;
+  /** How the guest is told to choose card options. Default `alternate`. */
+  pickMode?: AiOrderingEvalPickMode;
   /** Per simulator call. Default 60s. */
   simulatorTimeoutMs?: number;
   /** Per assistant call. Default 120s. */

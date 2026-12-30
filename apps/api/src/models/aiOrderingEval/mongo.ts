@@ -1,5 +1,6 @@
 import {
   aiOrderingEvalConversationStatuses,
+  aiOrderingEvalPickModes,
   aiOrderingEvalRunStatuses,
   aiOrderingEvalStopReasons,
 } from '@repo/shared';
@@ -47,6 +48,7 @@ const aiOrderingEvalRunSchema = new Schema<AiOrderingEvalRunEntity>(
       required: true,
     },
     turnBudget: { type: Number, min: 1 },
+    pickMode: { type: String, enum: aiOrderingEvalPickModes },
     goals: { type: Schema.Types.Mixed, required: true },
     menu: { type: Schema.Types.Mixed, required: true },
     promptPreludes: { type: Schema.Types.Mixed, default: () => [] },
@@ -97,9 +99,9 @@ const aiOrderingEvalConversationSchema =
       trace: { type: Schema.Types.Mixed },
       simulatorTrace: { type: Schema.Types.Mixed },
       grading: { type: Schema.Types.Mixed },
+      gradingTranscript: { type: Schema.Types.Mixed },
       error: { type: String },
       startedAt: { type: Date },
-      gradingTranscript: { type: Schema.Types.Mixed },
       finishedAt: { type: Date },
     },
     {

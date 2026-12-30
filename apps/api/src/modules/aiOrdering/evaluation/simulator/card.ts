@@ -71,6 +71,18 @@ export type CardCheck =
 
 const normalize = (name: string) => name.trim().toLowerCase();
 
+/** The card's required choices that are not filled in, by item. */
+export function openChoices(card: ProposalCard) {
+  return card.items.flatMap((item) =>
+    item.choices
+      .filter((choice) => choice.selectedOptionIds.length < choice.minSelect)
+      .map((choice) => ({ item: item.name, choice })),
+  );
+}
+
+export const hasOpenRequiredChoice = (card: ProposalCard) =>
+  openChoices(card).length > 0;
+
 export function buildProposalCard(
   operations: AiOrderingOperation[],
   menu: SimulatorMenu,

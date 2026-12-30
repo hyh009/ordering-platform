@@ -20,6 +20,7 @@ function deserializeRunSummary(dto: EvalRunSummary): EvalRunSummary {
     versionId: dto.versionId,
     models: dto.models,
     turnBudget: dto.turnBudget,
+    pickMode: dto.pickMode,
     goalCount: dto.goalCount,
     counts: dto.counts,
     stopReasonCounts: dto.stopReasonCounts,
@@ -78,8 +79,8 @@ export const aiOrderingEvalModel = {
     return {
       ...deserializeConversationSummary(dto),
       grading: dto.grading,
-      goal: dto.goal,
       gradingTranscript: dto.gradingTranscript,
+      goal: dto.goal,
       seed: dto.seed,
       models: dto.models,
       brief: dto.brief,

@@ -26,6 +26,7 @@ import { logger } from '@src/utils/logger';
 import type {
   AiOrderingEvalConversationDetailDto,
   AiOrderingEvalGoal,
+  AiOrderingEvalPickMode,
   AiOrderingEvalRunDetailDto,
   AiOrderingEvalRunSummaryDto,
   ListAiOrderingEvalRunsQuery,
@@ -76,6 +77,7 @@ type LaunchInput = {
   storeId: string;
   goals: SimulatorGoal[];
   turnBudget?: number | undefined;
+  pickMode?: AiOrderingEvalPickMode | undefined;
   models?: AiOrderingEvalModelRequest | undefined;
   rerunOfRunId?: string;
   createdByUserId: string;
@@ -117,6 +119,7 @@ export class AiOrderingEvalRunService {
       storeId: request.storeId,
       goals: request.goals.map(toSimulatorGoal),
       turnBudget: request.turnBudget,
+      pickMode: request.pickMode,
       models: request.models,
       createdByUserId,
     });
@@ -136,6 +139,7 @@ export class AiOrderingEvalRunService {
       storeId: run.storeId,
       goals: run.goals,
       turnBudget: run.turnBudget,
+      pickMode: run.pickMode,
       models: run.models,
       rerunOfRunId: run.id,
       createdByUserId,
@@ -346,6 +350,7 @@ export class AiOrderingEvalRunService {
       ...(input.turnBudget !== undefined
         ? { turnBudget: input.turnBudget }
         : {}),
+      pickMode: input.pickMode ?? 'alternate',
       goals: input.goals,
       menu: snapshot.menu,
       ...(input.rerunOfRunId ? { rerunOfRunId: input.rerunOfRunId } : {}),
@@ -490,6 +495,7 @@ export class AiOrderingEvalRunService {
           ...(run.turnBudget !== undefined
             ? { turnBudget: run.turnBudget }
             : {}),
+          ...(run.pickMode ? { pickMode: run.pickMode } : {}),
           models: {
             simulator: `${simulatorChoice.provider}/${simulatorChoice.model}`,
             assistant: `${assistantChoice.provider}/${assistantChoice.model}`,

@@ -180,7 +180,11 @@ export function useAdminAiOrderingEvalRunStartPageVM() {
     if (!batch || !assistant || !simulator) return;
 
     form.setIsSubmitting(true);
-    const result = await commands.startRun(batch, { assistant, simulator });
+    const result = await commands.startRun(
+      batch,
+      { assistant, simulator },
+      form.values.pickMode,
+    );
     form.setIsSubmitting(false);
 
     if (result.status === 'failed') {

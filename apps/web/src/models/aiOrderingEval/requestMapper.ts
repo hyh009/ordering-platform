@@ -10,6 +10,7 @@ import type {
   EvalGradingDetail,
   EvalGroup,
   EvalModelChoice,
+  EvalPickMode,
   GenerateAiOrderingEvalGoalsRequest,
   SaveAiOrderingEvalGradeRequest,
   SaveAiOrderingEvalGroupRequest,
@@ -43,8 +44,9 @@ export function toGenerateEvalGoalsRequest({
 export function toStartEvalRunRequest(
   batch: EvalGoalBatch,
   models: { assistant: EvalModelChoice; simulator: EvalModelChoice },
+  pickMode: EvalPickMode,
 ): StartAiOrderingEvalRunRequest {
-  return { storeId: batch.storeId, goals: batch.goals, models };
+  return { storeId: batch.storeId, goals: batch.goals, models, pickMode };
 }
 
 export const toEvalModelKey = ({ provider, model }: EvalModelChoice) =>

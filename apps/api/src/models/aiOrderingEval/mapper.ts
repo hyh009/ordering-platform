@@ -54,6 +54,7 @@ export function toAiOrderingEvalRunSummaryDto(
       simulator: { ...run.models.simulator },
     },
     ...(run.turnBudget !== undefined ? { turnBudget: run.turnBudget } : {}),
+    ...(run.pickMode ? { pickMode: run.pickMode } : {}),
     goalCount: run.goals.length,
     counts: { ...counts },
     stopReasonCounts: { ...stopReasonCounts },
@@ -155,7 +156,6 @@ export function toAiOrderingEvalConversationDetailDto(
       ...conversation,
       turnCount: conversation.turns.length,
     }),
-    goal: conversation.goal,
     ...(conversation.gradingTranscript
       ? {
           gradingTranscript: {
@@ -164,6 +164,7 @@ export function toAiOrderingEvalConversationDetailDto(
           },
         }
       : {}),
+    goal: conversation.goal,
     seed: conversation.goal.seed,
     models: { ...conversation.models },
     ...(conversation.brief !== undefined ? { brief: conversation.brief } : {}),

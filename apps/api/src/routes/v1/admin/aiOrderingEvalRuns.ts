@@ -68,6 +68,10 @@ router.use(requireAuth, requireSuperAdmin());
  *               $ref: '#/components/schemas/AiOrderingEvalModelChoice'
  *         turnBudget:
  *           type: integer
+ *         pickMode:
+ *           type: string
+ *           enum: [alternate, click, talk]
+ *           description: How the simulated guest is told to choose card options.
  *         goalCount:
  *           type: integer
  *         counts:
@@ -392,6 +396,9 @@ router.use(requireAuth, requireSuperAdmin());
  *                     type: array
  *                     items:
  *                       type: string
+ *             messageFollows:
+ *               type: boolean
+ *               description: Text written beside the accept was to be sent after it.
  *             reply:
  *               type: string
  *             durationMs:
@@ -473,13 +480,6 @@ router.use(requireAuth, requireSuperAdmin());
  *             brief:
  *               type: string
  *               description: The brief the guest model was given.
- *             turns:
- *               type: array
- *               items:
- *                 type: object
- *                 required: [turnNumber, events, cartAfter]
- *                 properties:
- *                   turnNumber:
  *             gradingTranscript:
  *               type: object
  *               description: The latest grading attempt's two messages and raw answers. Absent when none is stored.
@@ -496,6 +496,13 @@ router.use(requireAuth, requireSuperAdmin());
  *                 at:
  *                   type: string
  *                   format: date-time
+ *             turns:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 required: [turnNumber, events, cartAfter]
+ *                 properties:
+ *                   turnNumber:
  *                     type: integer
  *                   events:
  *                     type: array
@@ -734,6 +741,9 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: integer
  *         guestValid:
  *           type: boolean
+ *         guestReason:
+ *           type: string
+ *           description: One conversation's read only. Why the grading model found the guest test invalid; `modelResult` carries the same field.
  *         changed:
  *           type: boolean
  *           description: The result shown is the admin's.
@@ -741,9 +751,6 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: string
  *         problems:
  *           type: array
- *         guestReason:
- *           type: string
- *           description: One conversation's read only. Why the grading model found the guest test invalid; `modelResult` carries the same field.
  *           description: One conversation's read only. The problems of the result in use.
  *           items:
  *             $ref: '#/components/schemas/AiOrderingEvalScoredProblem'
@@ -855,6 +862,10 @@ router.use(requireAuth, requireSuperAdmin());
  *                 type: integer
  *                 minimum: 1
  *                 maximum: 100
+ *               pickMode:
+ *                 type: string
+ *                 enum: [alternate, click, talk]
+ *                 default: alternate
  *               models:
  *                 type: object
  *                 properties:

@@ -26,6 +26,7 @@ const runEntityKeys = [
   'versionId',
   'models',
   'turnBudget',
+  'pickMode',
   'goals',
   'menu',
   'promptPreludes',
@@ -62,8 +63,8 @@ const conversationEntityKeys = [
   'trace',
   'simulatorTrace',
   'grading',
-  'error',
   'gradingTranscript',
+  'error',
   'startedAt',
   'finishedAt',
   'createdAt',
@@ -403,7 +404,6 @@ export const aiOrderingEvalConversationMongoRepository: AiOrderingEvalConversati
       );
     },
 
-    async saveAdminGrade(conversationId, admin) {
     async saveGradingTranscript(conversationId, gradingTranscript) {
       await AiOrderingEvalConversationMongoModel.updateOne(
         { id: conversationId },
@@ -411,6 +411,7 @@ export const aiOrderingEvalConversationMongoRepository: AiOrderingEvalConversati
       );
     },
 
+    async saveAdminGrade(conversationId, admin) {
       await AiOrderingEvalConversationMongoModel.updateOne(
         { id: conversationId },
         admin

@@ -527,6 +527,7 @@ describe('admin AI ordering eval API', () => {
       versionId: AI_ORDERING_V1_2026_09_30.versionId,
       goalCount: 1,
       turnBudget: 6,
+      pickMode: 'alternate',
       createdByUserId: 'user-super-admin',
       counts: { pending: 1, finished: 0 },
     });
@@ -774,7 +775,11 @@ describe('admin AI ordering eval API', () => {
     const start = await request(app)
       .post(BASE)
       .set('Authorization', admin())
-      .send({ storeId: AI_ORDERING_STORE_FIXTURE.id, goals: [riceGoal()] });
+      .send({
+        storeId: AI_ORDERING_STORE_FIXTURE.id,
+        goals: [riceGoal()],
+        pickMode: 'talk',
+      });
     const runId = start.body.data.run.id;
     await waitForRun(runId, 'finished');
 
@@ -785,6 +790,7 @@ describe('admin AI ordering eval API', () => {
     expect(rerun.status, JSON.stringify(rerun.body)).toBe(202);
     expect(rerun.body.data.run).toMatchObject({
       rerunOfRunId: runId,
+      pickMode: 'talk',
       goalCount: 1,
       models: start.body.data.run.models,
     });

@@ -2,6 +2,7 @@ import type {
   AiOrderingEvalConversationStatus,
   AiOrderingEvalGradingStatus,
   AiOrderingEvalModelChoice,
+  AiOrderingEvalPickMode,
   AiOrderingEvalProblemLevel,
   AiOrderingEvalProblemSide,
   AiOrderingEvalRunStatus,
@@ -37,9 +38,9 @@ export type AiOrderingEvalProblem = {
 
 export type AiOrderingEvalGradeResult = {
   guestValid: boolean;
-  problems: AiOrderingEvalProblem[];
   /** Why the grading model found the guest test invalid. Its results only. */
   guestReason?: string;
+  problems: AiOrderingEvalProblem[];
 };
 
 /** A model's result, with what it was graded by. */
@@ -67,7 +68,6 @@ export type AiOrderingEvalConversationGrading = {
   failure?: { error: string; at: Date };
 };
 
-/** The latest grading pass over a run. */
 /**
  * What the latest grading attempt sent and got back, super admin only. Stored
  * as sent: the prompt format changes, so it cannot be rebuilt later. Kept when
@@ -81,6 +81,7 @@ export type AiOrderingEvalGradingTranscript = {
   at: Date;
 };
 
+/** The latest grading pass over a run. */
 export type AiOrderingEvalRunGrading = {
   status: AiOrderingEvalGradingStatus;
   model: AiOrderingEvalModelChoice;
@@ -111,6 +112,8 @@ export type AiOrderingEvalRunEntity = {
     simulator: AiOrderingEvalModelChoice;
   };
   turnBudget?: number;
+  /** Absent on runs stored before it could be chosen. */
+  pickMode?: AiOrderingEvalPickMode;
   goals: SimulatorGoal[];
   /** The public menu read once at start: every conversation saw this one. */
   menu: PublicMenuDto;
@@ -211,11 +214,11 @@ export type AiOrderingEvalConversationEntity = {
    */
   simulatorTrace?: AiOrderingEvalGuestTurnTrace[];
   grading?: AiOrderingEvalConversationGrading;
+  /** Apart from `grading`, which lists load. */
+  gradingTranscript?: AiOrderingEvalGradingTranscript;
   error?: string;
   startedAt?: Date;
   finishedAt?: Date;
-  /** Apart from `grading`, which lists load. */
-  gradingTranscript?: AiOrderingEvalGradingTranscript;
   createdAt: Date;
   updatedAt: Date;
 };

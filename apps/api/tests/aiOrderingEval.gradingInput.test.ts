@@ -145,6 +145,67 @@ describe('the grading input', () => {
     ).toContain('顧客要接受提案卡，但沒有完成');
   });
 
+  it.each([
+    ['an old record', undefined, false],
+    ['a record whose text was to follow', true, true],
+  ] as const)(
+    'shows unsent text beside an accept only for %s that says so',
+    (_, messageFollows, shown) => {
+      const input = render(
+        [
+          guest({
+            message: '再一杯',
+            card: { decisions: ['accept'], picks: [] } as never,
+          }),
+          {
+            type: 'decision',
+            proposalId: 'p1',
+            decision: 'accept',
+            messageFollows,
+            durationMs: 1,
+          },
+        ],
+        'budget_exceeded',
+      );
+
+      expect(input.includes('顧客：再一杯\n（助理沒有回覆）')).toBe(shown);
+    },
+  );
+
+  it('shows a sent text beside an accept after the accept', () => {
+    const input = render([
+      guest({
+        message: '再一杯',
+        card: { decisions: ['accept'], picks: [] } as never,
+      }),
+      {
+        type: 'decision',
+        proposalId: 'p1',
+        decision: 'accept',
+        messageFollows: true,
+        durationMs: 1,
+      },
+      answered({ type: 'message', reply: '好的' } as never, '再一杯'),
+    ]);
+
+    expect(input).toContain('顧客接受提案卡\n顧客：再一杯\n助理：好的');
+    expect(input).not.toContain('沒有回覆');
+  });
+
+  it('does not show text beside an accept that failed', () => {
+    expect(
+      render(
+        [
+          guest({
+            message: '再一杯',
+            card: { decisions: ['accept'], picks: [] } as never,
+          }),
+        ],
+        'budget_exceeded',
+      ),
+    ).not.toContain('再一杯');
+  });
+
   it('says the guest submitted, and not the text written beside it', () => {
     const input = render([
       guest({ message: '謝謝', leaves: true, submits: true }),
