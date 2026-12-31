@@ -128,7 +128,7 @@ const GROUPED: { id: string; name: string; rules: AiOrderingEvalRule[] }[] = [
       instruction(
         'clear_and_restart',
         'Clear and start over',
-        '請助理清空購物車一次再重點',
+        '點的東西按接受、在購物車裡看到之後，請助理清空購物車一次，再重新點',
       ),
       instruction(
         'replace_item',
