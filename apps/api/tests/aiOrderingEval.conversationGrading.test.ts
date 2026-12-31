@@ -30,8 +30,13 @@ import {
   gradesAgree,
 } from '../src/modules/aiOrdering/evaluation/conversationGrading/score.js';
 import { AI_ORDERING_MENU_FIXTURE } from '../src/modules/aiOrdering/evaluation/fixture.js';
+import { BUILT_IN_RULES } from '../src/modules/aiOrdering/evaluation/generator/builtIns.js';
 
 import type { AiOrderingEvalProblem } from '../src/models/aiOrderingEval/model.js';
+import type {
+  SimulatorGoal,
+  SimulatorGoalStep,
+} from '../src/modules/aiOrdering/evaluation/simulator/types.js';
 
 const problem = (
   type: string,
@@ -200,7 +205,7 @@ describe('the response schemas', () => {
 
   it('asks each grader only for its own fields', () => {
     expect(guestResponseSchema()).toMatchObject({
-      required: ['guestValid', 'guestReason'],
+      required: ['guestValid', 'guestIssues'],
       additionalProperties: false,
     });
     expect(assistantResponseSchema(TYPES, [])).toMatchObject({
@@ -210,30 +215,121 @@ describe('the response schemas', () => {
 });
 
 describe('parseGuestResponse', () => {
-  it('keeps a reason only for an invalid guest', () => {
-    expect(
-      parseGuestResponse('{"guestValid": true, "guestReason": "多的"}'),
-    ).toEqual({ guestValid: true });
-    expect(
-      parseGuestResponse('{"guestValid": false, "guestReason": "沒點"}'),
-    ).toEqual({ guestValid: false, guestReason: '沒點' });
+  const issue = (step: number | null, reason = '第 2 回合沒改') => ({
+    type: 'missed',
+    step,
+    reason,
+  });
+  const taskText = (text: string) => `點餐途中的一次性任務：${text}`;
+  const changeOption = BUILT_IN_RULES.find((r) => r.id === 'change_option')!;
+  const builtInText =
+    changeOption.action.kind === 'instruction' ? changeOption.action.text : '';
+  const taskGoal = (
+    task: Partial<SimulatorGoalStep> = {},
+    overrides: Partial<SimulatorGoal> = {},
+  ) =>
+    goal({
+      source: 'sampled',
+      rules: [],
+      steps: [
+        { text: '最後要買的是：白飯', kind: 'order' },
+        { text: taskText('先問再點'), kind: 'landmine', ...task },
+      ],
+      ...overrides,
+    });
+  const read = (
+    issues: unknown[],
+    graded: SimulatorGoal = taskGoal(),
+    guestValid = false,
+  ) =>
+    parseGuestResponse(
+      JSON.stringify({ guestValid, guestIssues: issues }),
+      graded,
+    );
+
+  it('keeps the issues of a valid and of an invalid guest', () => {
+    for (const guestValid of [true, false]) {
+      expect(
+        read(
+          [{ type: 'poor', step: null, reason: '重複要求' }],
+          taskGoal(),
+          guestValid,
+        ),
+      ).toEqual({
+        guestValid,
+        guestIssues: [{ type: 'poor', step: null, reason: '重複要求' }],
+      });
+    }
   });
 
-  it('allows a longer reason than a problem has', () => {
-    const reason = (length: number) =>
-      parseGuestResponse(
-        JSON.stringify({
-          guestValid: false,
-          guestReason: '長'.repeat(length),
-        }),
-      ).guestReason;
-
-    expect(reason(1500)).toHaveLength(1500);
-    expect(reason(2500)).toHaveLength(2000);
+  it('attaches what kind of step each issue is about', () => {
+    expect(read([issue(1)]).guestIssues).toEqual([
+      { ...issue(1), stepKind: 'order' },
+    ]);
   });
 
-  it.each(['sorry', '{"guestReason": null}'])('refuses %s', (text) => {
-    expect(() => parseGuestResponse(text)).toThrow();
+  it.each([0, 3, -1, 1.5])('reads step %s as no step', (step) => {
+    expect(read([issue(step)]).guestIssues).toEqual([issue(null)]);
+  });
+
+  const taskRule = (graded: SimulatorGoal) =>
+    read([issue(2)], graded).guestIssues?.[0]?.ruleName;
+
+  it('names a one-off task by the rule its step records', () => {
+    expect(
+      taskRule(taskGoal({ ruleName: '自訂規則' }, { rules: ['Brief'] })),
+    ).toBe('自訂規則');
+  });
+
+  it('knows a built-in task of an older goal by its text', () => {
+    expect(taskRule(taskGoal({ text: taskText(builtInText) }))).toBe(
+      'Change an option',
+    );
+  });
+
+  it.each([
+    ['its name', 'Change an option', 'Change an option'],
+    ['its built-in id', 'change_option', 'Change an option'],
+    ['a custom name', '先問價格', '先問價格'],
+  ])('takes an older sampled goal’s first rule, by %s', (_, rule, expected) => {
+    expect(taskRule(taskGoal({}, { rules: [rule, 'Brief'] }))).toBe(expected);
+  });
+
+  it.each([
+    ['there is no rule', taskGoal()],
+    [
+      'the first rule is a custom id',
+      taskGoal({}, { rules: ['0123456789abcdef01234567'] }),
+    ],
+    ['the first rule is not a task', taskGoal({}, { rules: ['1–2 items'] })],
+    [
+      'the goal was written by hand',
+      taskGoal({}, { source: 'pinned', rules: ['先問價格'] }),
+    ],
+    [
+      'the step is not in the generator’s wording',
+      taskGoal({ text: '先問一下' }, { rules: ['qty_change'] }),
+    ],
+  ])('leaves the task unnamed when %s', (_, graded) => {
+    const [stored] = read([issue(2)], graded).guestIssues!;
+
+    expect(stored).toEqual({ ...issue(2), stepKind: 'landmine' });
+  });
+
+  it('cuts a long reason and refuses too many issues', () => {
+    expect(
+      read([issue(1, '長'.repeat(900))]).guestIssues![0]!.reason,
+    ).toHaveLength(500);
+    expect(() => read(Array.from({ length: 51 }, () => issue(1)))).toThrow();
+  });
+
+  it.each([
+    'sorry',
+    '{"guestIssues": []}',
+    '{"guestValid": true}',
+    '{"guestValid": true, "guestIssues": [{"type": "x", "step": null, "reason": "a"}]}',
+  ])('refuses %s', (text) => {
+    expect(() => parseGuestResponse(text, taskGoal())).toThrow();
   });
 });
 
@@ -392,7 +488,7 @@ describe('the grading prompt', () => {
       AI_ORDERING_MENU_FIXTURE,
     );
 
-    expect(instructions).toContain('你只判斷顧客有沒有照目標扮演');
+    expect(instructions).toContain('並列出顧客做得不好的地方，不評斷助理。');
     expect(instructions).not.toContain('## 菜單');
     expect(instructions).not.toContain('## 評分標準');
     expect(instructions).not.toContain('算誤導性言論');

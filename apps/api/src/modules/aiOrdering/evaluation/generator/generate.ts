@@ -332,6 +332,7 @@ function createSampler(
       steps.push({
         text: STEP_TEMPLATES[config.locale].instruction(instruction.text),
         kind: 'landmine',
+        ruleName: tested!.name,
         expectedCart: cart,
       });
     }

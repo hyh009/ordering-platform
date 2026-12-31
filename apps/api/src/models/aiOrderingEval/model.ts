@@ -1,6 +1,7 @@
 import type {
   AiOrderingEvalConversationStatus,
   AiOrderingEvalGradingStatus,
+  AiOrderingEvalGuestIssueType,
   AiOrderingEvalModelChoice,
   AiOrderingEvalPickMode,
   AiOrderingEvalProblemLevel,
@@ -15,6 +16,7 @@ import type {
   SimulatorCartLine,
   SimulatorGoal,
   SimulatorGuestTurnTrace,
+  SimulatorStepKind,
   SimulatorInvalidOutput,
   SimulatorStopReason,
   SimulatorTraceMessage,
@@ -36,9 +38,20 @@ export type AiOrderingEvalProblem = {
   subject?: string;
 };
 
+/** `step` is null, and the rest about it absent, for an issue of no step. */
+export type AiOrderingEvalGuestIssue = {
+  type: AiOrderingEvalGuestIssueType;
+  step: number | null;
+  stepKind?: SimulatorStepKind;
+  ruleName?: string;
+  reason: string;
+};
+
 export type AiOrderingEvalGradeResult = {
   guestValid: boolean;
-  /** Why the grading model found the guest test invalid. Its results only. */
+  /** The guest's shortcomings, valid or not. The grading model's results only. */
+  guestIssues?: AiOrderingEvalGuestIssue[];
+  /** Why the guest test is invalid, on results stored before `guestIssues`. */
   guestReason?: string;
   problems: AiOrderingEvalProblem[];
 };
@@ -76,7 +89,7 @@ export type AiOrderingEvalGraderTranscript = {
  */
 export type AiOrderingEvalKeptGuest = AiOrderingEvalGraderTranscript & {
   guestValid: boolean;
-  guestReason?: string;
+  guestIssues?: AiOrderingEvalGuestIssue[];
   model: AiOrderingEvalModelChoice;
   usage?: AiOrderingTokenUsage;
   calls: number;

@@ -40,6 +40,7 @@ import type {
 } from '@repo/shared';
 import type {
   AiOrderingEvalConversationEntity,
+  AiOrderingEvalGradeResult,
   AiOrderingEvalGraderTranscript,
   AiOrderingEvalProblem,
   AiOrderingEvalRunEntity,
@@ -297,7 +298,7 @@ export class AiOrderingEvalGradingService {
     const kept = reusableGuest(conversation, guestSent, progress.model);
     let guestUsage: GraderUsage;
     const assistantUsage: GraderUsage = { calls: 0 };
-    let verdict: ReturnType<typeof parseGuestResponse>;
+    let verdict: Pick<AiOrderingEvalGradeResult, 'guestValid' | 'guestIssues'>;
     let problems: AiOrderingEvalProblem[];
 
     try {
@@ -309,14 +310,14 @@ export class AiOrderingEvalGradingService {
         };
         verdict = {
           guestValid: kept.guestValid,
-          ...(kept.guestReason ? { guestReason: kept.guestReason } : {}),
+          ...(kept.guestIssues ? { guestIssues: kept.guestIssues } : {}),
         };
       } else {
         guestUsage = { calls: 0 };
         verdict = await this.ask(
           guest.model,
           guestSent,
-          parseGuestResponse,
+          (text) => parseGuestResponse(text, conversation.goal),
           progress,
           guestUsage,
           { runId: run.id, conversationId: conversation.id },

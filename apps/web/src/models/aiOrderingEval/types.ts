@@ -37,6 +37,9 @@ export type EvalConversationGrading =
   AiOrderingEvalConversationSummaryDto['grading'];
 export type EvalGradingDetail = AiOrderingEvalConversationDetailDto['grading'];
 export type EvalGraderTranscript = AiOrderingEvalGraderTranscriptDto;
+export type EvalGuestIssue = NonNullable<
+  EvalGradingDetail['guestIssues']
+>[number];
 export type EvalProblem = NonNullable<EvalGradingDetail['problems']>[number];
 export type EvalProblemType =
   AiOrderingEvalRunDetailDto['problemTypes'][number];

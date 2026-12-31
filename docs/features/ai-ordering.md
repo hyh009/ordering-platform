@@ -877,6 +877,14 @@ Evaluation and replay:
 - `evaluation/conversationGrading/` — a model grades each eval conversation in
   two calls: one asks whether the guest played its goal, and a second, whatever
   the first found, lists the assistant's problems without being told the goal.
+  The first also lists the guest's shortcomings, valid or not: valid is about
+  the final cart not being wrong through the guest, so a one-off task skipped or
+  done another way is listed but stays valid. Each issue is `missed` or `poor`,
+  with its goal step; code (`guestIssue.ts`) adds the step's kind and a one-off
+  task's rule name, so issues can be counted across runs without the goals. A
+  goal records that name on the step; for a goal stored earlier it is read from
+  a built-in task's words or the goal's first rule, and left out when neither
+  tells. Results stored earlier keep their one `guestReason` text.
   The guest result is kept when the second call fails, and reused while the
   model, instructions and input are the same. Code alone does the points. The model is
   one constant (`model.ts`), the problem types and points are data

@@ -296,6 +296,7 @@ describe('AI ordering goal generator', () => {
         ]);
         // Nothing from the menu beside it: the guest asks when it needs to.
         expect(goal.steps[1]!.text).toBe('點餐途中的一次性任務：先問一下再點');
+        expect(goal.steps[1]!.ruleName).toBe('rule one');
       }
     });
 
