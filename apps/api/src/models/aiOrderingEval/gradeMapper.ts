@@ -13,6 +13,7 @@ import {
 } from '@src/modules/aiOrdering/evaluation/conversationGrading/score';
 import { isAiOrderingEvalGradeable } from '@src/modules/aiOrdering/evaluation/grading';
 import { aiModelCostUsd } from '@src/modules/aiOrdering/evaluation/modelCost';
+import { AI_ORDERING_EVAL_GRADER_VERSION } from '@src/modules/aiOrdering/evaluation/versions';
 
 import type {
   AiOrderingEvalConversationGradingDetailDto,
@@ -75,11 +76,13 @@ function sideUsage(
 }
 
 /**
- * Whether today's graders, model and standard graded it. Points do not matter.
+ * Whether today's graders, grader version, model and standard graded it.
+ * Points do not matter. A result with no grader version is not comparable.
  */
 function isComparable(grade: AiOrderingEvalModelGrade): boolean {
   return (
     grade.splitGraders === true &&
+    grade.graderVersion === AI_ORDERING_EVAL_GRADER_VERSION &&
     grade.model.provider === AI_ORDERING_EVAL_GRADING_MODEL.provider &&
     grade.model.model === AI_ORDERING_EVAL_GRADING_MODEL.model &&
     renderStandard(grade.standard) ===
@@ -138,6 +141,7 @@ function toModelGradeDto(
     score: score(grade),
     problems: toProblemDtos(grade.problems),
     model: { ...grade.model },
+    ...(grade.graderVersion ? { graderVersion: grade.graderVersion } : {}),
     gradedAt: grade.gradedAt.toISOString(),
     ...(grade.usage
       ? {
@@ -208,6 +212,13 @@ export function toAiOrderingEvalRunGradingDto(
   const now = agreement(gradeable, 'latest');
   const last = agreement(gradeable, 'previous');
   const { grading } = run;
+  const graderVersions = [
+    ...new Set(
+      gradeable.flatMap(({ grading }) =>
+        grading?.latest ? [grading.latest.graderVersion ?? null] : [],
+      ),
+    ),
+  ];
 
   return {
     status: grading?.status ?? 'not_graded',
@@ -229,6 +240,7 @@ export function toAiOrderingEvalRunGradingDto(
     notComparable: gradeable.some(
       (c) => c.grading?.latest && !isComparable(c.grading.latest),
     ),
+    graderVersions,
     ...(grading
       ? {
           model: { ...grading.model },

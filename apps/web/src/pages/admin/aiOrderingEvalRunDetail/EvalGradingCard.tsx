@@ -116,7 +116,7 @@ export function EvalGradingCard({
             <Badge variant="destructive">
               {tDefault(
                 'admin.aiOrderingEval.grading.notComparable',
-                'Not comparable: graded with another model or standard',
+                'Not comparable: graded with another grader version, model or standard',
               )}
             </Badge>
           ) : null}

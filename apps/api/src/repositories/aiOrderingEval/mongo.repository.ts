@@ -24,6 +24,7 @@ const runEntityKeys = [
   'storeId',
   'status',
   'versionId',
+  'guestVersion',
   'models',
   'turnBudget',
   'pickMode',

@@ -37,6 +37,7 @@ const aiOrderingEvalRunSchema = new Schema<AiOrderingEvalRunEntity>(
       enum: aiOrderingEvalRunStatuses,
     },
     versionId: { type: String, required: true, trim: true },
+    guestVersion: { type: String, trim: true },
     models: {
       type: new Schema(
         {

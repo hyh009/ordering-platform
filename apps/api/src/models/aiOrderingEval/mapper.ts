@@ -49,6 +49,7 @@ export function toAiOrderingEvalRunSummaryDto(
     storeId: run.storeId,
     status: run.status,
     versionId: run.versionId,
+    ...(run.guestVersion ? { guestVersion: run.guestVersion } : {}),
     models: {
       assistant: { ...run.models.assistant },
       simulator: { ...run.models.simulator },

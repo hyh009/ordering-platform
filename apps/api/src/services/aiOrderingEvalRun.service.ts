@@ -13,6 +13,7 @@ import {
 import { gradeFinalCart } from '@src/modules/aiOrdering/evaluation/grading';
 import { runSimulatedConversation } from '@src/modules/aiOrdering/evaluation/simulator';
 import { expectedFinalCart } from '@src/modules/aiOrdering/evaluation/simulator/expectedCart';
+import { AI_ORDERING_EVAL_GUEST_VERSION } from '@src/modules/aiOrdering/evaluation/versions';
 import {
   aiOrderingEvalConversationRepository,
   aiOrderingEvalRunRepository,
@@ -346,6 +347,7 @@ export class AiOrderingEvalRunService {
       storeId: snapshot.store.id,
       status: 'pending',
       versionId: models.runtime.config.versionId,
+      guestVersion: AI_ORDERING_EVAL_GUEST_VERSION,
       models: models.choices,
       ...(input.turnBudget !== undefined
         ? { turnBudget: input.turnBudget }

@@ -422,10 +422,15 @@ export type AiOrderingEvalModelGradeDto = {
   score: number;
   problems: AiOrderingEvalProblemDto[];
   model: AiOrderingEvalModelChoice;
+  /** Absent on results stored before graders had a version. */
+  graderVersion?: string;
   gradedAt: string;
   /** Absent when the call reported no usage. */
   usage?: AiOrderingEvalSideUsageDto;
-  /** False when other graders, model or standard than today's graded it. */
+  /**
+   * False when other graders, grader version, model or standard than today's
+   * graded it, or the grader version was not recorded.
+   */
   comparable: boolean;
 };
 
@@ -473,8 +478,16 @@ export type AiOrderingEvalRunGradingDto = {
     /** The model's previous result; absent before a second grading. */
     last?: AiOrderingEvalAgreementDto;
   };
-  /** Some result was graded by another model or standard than today's. */
+  /**
+   * Some model result is not comparable with one made today: another grader
+   * version, model or standard.
+   */
   notComparable: boolean;
+  /**
+   * The grader versions of the model's latest results, each once; `null` for
+   * results stored without one.
+   */
+  graderVersions: (string | null)[];
   model?: AiOrderingEvalModelChoice;
   /** The latest grading pass, priced when read. Not part of the run's usage. */
   usage?: AiOrderingEvalSideUsageDto;
@@ -487,6 +500,8 @@ export type AiOrderingEvalRunSummaryDto = {
   status: AiOrderingEvalRunStatus;
   /** The prompt version the assistant ran. */
   versionId: string;
+  /** The simulated guest's. Absent on runs stored before it had one. */
+  guestVersion?: string;
   models: {
     assistant: AiOrderingEvalModelChoice;
     simulator: AiOrderingEvalModelChoice;

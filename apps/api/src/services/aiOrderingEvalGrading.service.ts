@@ -21,6 +21,7 @@ import {
   parseGuestResponse,
 } from '@src/modules/aiOrdering/evaluation/conversationGrading/response';
 import { isAiOrderingEvalGradeable } from '@src/modules/aiOrdering/evaluation/grading';
+import { AI_ORDERING_EVAL_GRADER_VERSION } from '@src/modules/aiOrdering/evaluation/versions';
 import { extractText } from '@src/modules/aiOrdering/runtime/model';
 import {
   aiOrderingEvalConversationRepository,
@@ -345,6 +346,7 @@ export class AiOrderingEvalGradingService {
             ...guestUsage,
             ...verdict,
             model: { ...progress.model },
+            graderVersion: AI_ORDERING_EVAL_GRADER_VERSION,
           });
         }
       }
@@ -399,6 +401,7 @@ export class AiOrderingEvalGradingService {
         standard: structuredClone(AI_ORDERING_EVAL_PROBLEM_TYPES),
         calls: guestUsage.calls + assistantUsage.calls,
         splitGraders: true,
+        graderVersion: AI_ORDERING_EVAL_GRADER_VERSION,
         ...(usage ? { usage } : {}),
         gradedAt: this.deps.now(),
       },
@@ -414,6 +417,7 @@ export class AiOrderingEvalGradingService {
         ...assistantUsage,
         problems,
         model: { ...progress.model },
+        graderVersion: AI_ORDERING_EVAL_GRADER_VERSION,
       });
     }
   }
@@ -520,6 +524,7 @@ function reusable<Kept extends AiOrderingEvalKeptResult>(
   model: AiOrderingEvalRunGrading['model'],
 ): Kept | undefined {
   return kept &&
+    kept.graderVersion === AI_ORDERING_EVAL_GRADER_VERSION &&
     kept.model.provider === model.provider &&
     kept.model.model === model.model &&
     kept.instructions === sent.instructions &&

@@ -388,6 +388,7 @@ const manualResources: Resource = {
           },
           grading: {
             answer: '回覆 {{number}}',
+            graderVersion: '評分員版本 {{version}}',
             assistantGrader: '助理評分員',
             assistantNotAsked: '沒有詢問助理評分員。',
             guestCaused: '購物車不符是顧客造成的',
@@ -571,6 +572,9 @@ const manualResources: Resource = {
             requiredNonDefault: '必選：非預設值',
           },
           promptVersion: 'Prompt 版本',
+          guestVersion: '模擬顧客版本',
+          graderVersion: '評分員版本',
+          versionNotRecorded: '沒有紀錄',
           rerun: '重新執行',
           rerunOf: '由先前的測試重跑',
           ruleKind: {

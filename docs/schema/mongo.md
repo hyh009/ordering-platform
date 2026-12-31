@@ -365,6 +365,7 @@ classDiagram
     string storeId
     string status
     string versionId
+    string? guestVersion
     ModelChoices models
     number? turnBudget
     SimulatorGoal[] goals
