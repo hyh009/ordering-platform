@@ -110,7 +110,34 @@ describe('AI ordering user simulator', () => {
       ]);
     });
 
-    it.each(['[SUBMIT]', '[END]'])(
+    it.each(['[GIVEUP]', '[giveup] [SUBMIT]'])(
+      'records a guest giving up with %s',
+      async (marker) => {
+        const guest = scriptedGuest([marker, '不該再問']);
+
+        const record = await run(
+          goal(),
+          guest,
+          fakeAssistant([message('好的')]),
+        );
+
+        expect(record.stopReason).toBe('gave_up');
+        expect(guest.calls()).toBe(1);
+        expect(record.turns[0]!.events).toEqual([
+          expect.objectContaining({
+            type: 'simulator',
+            reply: {
+              message: '',
+              leaves: true,
+              submits: false,
+              givesUp: true,
+            },
+          }),
+        ]);
+      },
+    );
+
+    it.each(['[SUBMIT]', '[END]', '[GIVEUP]'])(
       'keeps text beside %s in the record and does not send it',
       async (marker) => {
         const raw = `不辣 ${marker}`;
@@ -120,7 +147,9 @@ describe('AI ordering user simulator', () => {
 
         expect(assistant.sent).toEqual([]);
         expect(record.assistantRuns).toBe(0);
-        expect(record.stopReason).toBe('done');
+        expect(record.stopReason).toBe(
+          marker === '[GIVEUP]' ? 'gave_up' : 'done',
+        );
         expect(record.turns[0]!.events[0]).toMatchObject({
           raw,
           reply: { message: '不辣', leaves: true },

@@ -236,17 +236,19 @@ export type SimulatorCardAction = {
 export type SimulatorReply = {
   /**
    * What the guest typed to the assistant; empty when it only ends or only
-   * accepts. Text beside [ACCEPT] is sent after the accept; beside [SUBMIT] or
-   * [END] it is kept here but not sent.
+   * accepts. Text beside [ACCEPT] is sent after the accept; beside an ending
+   * marker it is kept here but not sent.
    */
   message: string;
-  /** The guest wrote an ending marker, [SUBMIT] or [END]. */
+  /** The guest wrote an ending marker: [SUBMIT], [END] or [GIVEUP]. */
   leaves: boolean;
   /**
    * Which one, when `leaves`: true for [SUBMIT]. Stored records from before
    * [SUBMIT] lack it.
    */
   submits?: boolean;
+  /** The ending was [GIVEUP]. */
+  givesUp?: true;
   /** Present when the reply held a card marker. */
   card?: SimulatorCardAction;
   /** The `[NOTE]` lines, the guest's notes to itself. Never sent. */
@@ -315,6 +317,8 @@ export type SimulatorInvalidOutput = {
 export type SimulatorStopReason =
   /** The guest ended the conversation: submitted the order, or left. */
   | 'done'
+  /** The guest gave up: the assistant kept failing at the same thing. */
+  | 'gave_up'
   | 'budget_exceeded'
   /** No longer used to stop a run; kept so stored conversations still read. */
   | 'stalled'

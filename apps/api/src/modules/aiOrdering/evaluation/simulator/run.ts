@@ -552,7 +552,7 @@ export async function runSimulatedConversation(
 
     // Ending sends nothing: text beside the marker stays in the record only.
     if (reply.leaves) {
-      throw new SimulatorStop('done');
+      throw new SimulatorStop(reply.givesUp ? 'gave_up' : 'done');
     }
 
     // Text beside [ACCEPT] goes after the accept, as its own message.

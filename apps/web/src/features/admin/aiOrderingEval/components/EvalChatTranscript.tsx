@@ -257,6 +257,15 @@ function ChatItem({
         </EvalBubble>
       );
 
+    case 'give_up':
+      return (
+        <EvalBubble speaker="guest">
+          <p>
+            {tDefault('admin.aiOrderingEval.chat.giveUp', 'The guest gave up')}
+          </p>
+        </EvalBubble>
+      );
+
     case 'submit':
       return (
         <EvalBubble speaker="guest">

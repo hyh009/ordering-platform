@@ -65,6 +65,10 @@ export const EVAL_PROBLEM_LEVEL_LABELS: Record<EvalProblemLevel, Message> = {
 
 export const EVAL_STOP_REASON_LABELS: Record<EvalStopReason, Message> = {
   done: { key: 'admin.aiOrderingEval.stopReason.done', fallback: 'Done' },
+  gave_up: {
+    key: 'admin.aiOrderingEval.stopReason.gaveUp',
+    fallback: 'Guest gave up',
+  },
   budget_exceeded: {
     key: 'admin.aiOrderingEval.stopReason.budgetExceeded',
     fallback: 'Out of turns',

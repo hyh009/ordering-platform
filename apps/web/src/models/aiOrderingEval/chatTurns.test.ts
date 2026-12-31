@@ -54,6 +54,7 @@ const simulator = (
   extra: {
     leaves?: boolean;
     submits?: boolean;
+    givesUp?: boolean;
     decision?: 'accept' | 'reject';
     attempts?: number;
   } = {},
@@ -64,6 +65,7 @@ const simulator = (
     message,
     leaves: extra.leaves ?? false,
     ...(extra.submits !== undefined ? { submits: extra.submits } : {}),
+    ...(extra.givesUp ? { givesUp: true } : {}),
     ...(extra.decision
       ? {
           card: {
@@ -244,6 +246,19 @@ describe('toEvalChatTurns', () => {
       { kind: 'unsent', text: 'bye' },
       { kind: 'leave' },
     ]);
+  });
+
+  it('shows a guest giving up', () => {
+    const [gaveUp] = toEvalChatTurns(
+      [
+        turn(1, [
+          simulator('', { leaves: true, submits: false, givesUp: true }),
+        ]),
+      ],
+      names,
+    );
+
+    expect(gaveUp?.items).toEqual([{ kind: 'give_up' }]);
   });
 
   it("shows the guest's notes apart from what it wrote, once", () => {

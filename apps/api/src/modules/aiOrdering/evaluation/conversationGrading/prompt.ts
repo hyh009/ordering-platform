@@ -410,12 +410,15 @@ const STALLED_LINE = '對話因購物車多回合沒有變化而停止。';
 
 /** Why code, not the guest, ended a conversation; none for one that was `done`. */
 const GUEST_STOP_LINES: StopLines = {
+  gave_up:
+    '顧客放棄點餐，對話在這裡結束。如果是因為同一件事要求了至少 3 次、助理給的卡片內容還是不對，或一直沒有照顧客說的處理，沒做完的事不算顧客的問題，也不算顧客造成的。如果助理其實做到了、只是在走提案卡的選選項和接受步驟，或顧客還沒要求到 3 次就放棄，算顧客的問題。',
   budget_exceeded:
     '對話超過回合上限，在這裡被停止。請只依上面已經發生的內容評分；因為被停止而還沒做的事，不算任何一方的問題，也不算顧客造成的。',
   stalled: STALLED_LINE,
 };
 
 const ASSISTANT_STOP_LINES: StopLines = {
+  gave_up: '顧客放棄點餐，對話在這裡結束。',
   budget_exceeded:
     '對話超過回合上限，在這裡被停止。請只依上面已經發生的內容評分；因為被停止而還沒做的事，不算任何一方的問題。',
   stalled: STALLED_LINE,

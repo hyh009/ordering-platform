@@ -532,6 +532,21 @@ describe('the grading prompt', () => {
     expect(assistantInput).not.toContain('顧客造成');
   });
 
+  it('tells each grader its own thing about a guest giving up', () => {
+    const guestInput = buildGuestGradingInput(
+      conversation('gave_up'),
+      AI_ORDERING_MENU_FIXTURE,
+    );
+    const assistantInput = buildAssistantGradingInput(
+      conversation('gave_up'),
+      AI_ORDERING_MENU_FIXTURE,
+    );
+
+    expect(guestInput).toContain('至少 3 次');
+    expect(assistantInput).toContain('顧客放棄點餐，對話在這裡結束。');
+    expect(assistantInput).not.toContain('至少 3 次');
+  });
+
   it('has no grading model where the route has no key', () => {
     expect(createGradingModel({}, {})).toBeNull();
   });

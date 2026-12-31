@@ -7,6 +7,7 @@
  *
  *   [SUBMIT]                       press submit order, ending the conversation
  *   [END]                          end the conversation without buying
+ *   [GIVEUP]                       give up: the assistant kept failing
  *   [ACCEPT]                       accept the card waiting
  *   [PICK item > choice > option]  answer a choice on the card, by name;
  *                                  repeat the line for several options
@@ -18,7 +19,7 @@
  * view.ts); the brief does not mention it.
  *
  * Text beside [ACCEPT] is sent to the assistant after the card is accepted; text
- * beside [SUBMIT] or [END] is not sent. There is
+ * beside [SUBMIT], [END] or [GIVEUP] is not sent. There is
  * no marker for turning a card down: a guest who does not accept it writes
  * plain text, as they would to the assistant.
  *
@@ -37,7 +38,8 @@ import type {
 
 const HAS_SUBMIT_MARKER = /\[SUBMIT\]/i;
 const HAS_END_MARKER = /\[END\]/i;
-const EVERY_ENDING_MARKER = /\[(?:SUBMIT|END)\]/gi;
+const HAS_GIVEUP_MARKER = /\[GIVEUP\]/i;
+const EVERY_ENDING_MARKER = /\[(?:SUBMIT|END|GIVEUP)\]/gi;
 const ACCEPT_PATTERN = /\[ACCEPT\]/gi;
 const PICK_PATTERN = /\[PICK\b([^\]]*)\]/gi;
 const PICK_SEPARATOR = /\s*[>＞]\s*/;
@@ -79,8 +81,10 @@ export function parseSimulatorReply(raw: string): SimulatorReplyParse {
     .map((match) => match[1]!.trim())
     .filter(Boolean);
   const said = raw.replace(NOTE_PATTERN, ' ');
-  const submits = HAS_SUBMIT_MARKER.test(said);
-  const leaves = submits || HAS_END_MARKER.test(said);
+  // Giving up wins over a submit beside it: nothing is bought.
+  const givesUp = HAS_GIVEUP_MARKER.test(said);
+  const submits = !givesUp && HAS_SUBMIT_MARKER.test(said);
+  const leaves = givesUp || submits || HAS_END_MARKER.test(said);
   const card = readCard(said);
   const message = said
     .replace(EVERY_ENDING_MARKER, ' ')
@@ -100,6 +104,7 @@ export function parseSimulatorReply(raw: string): SimulatorReplyParse {
       message,
       leaves,
       ...(leaves ? { submits } : {}),
+      ...(givesUp ? { givesUp } : {}),
       ...(card ? { card } : {}),
       ...(notes.length ? { notes } : {}),
     },
