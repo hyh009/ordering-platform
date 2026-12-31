@@ -20,7 +20,6 @@ import { Breadcrumb } from '@/shared/components/Breadcrumb';
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable';
 import { ErrorState } from '@/shared/components/ErrorState';
 import { LoadingState } from '@/shared/components/LoadingState';
-import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { buttonVariants } from '@/shared/components/ui/buttonVariants';
 import { Checkbox } from '@/shared/components/ui/checkbox';
@@ -183,16 +182,7 @@ export function AdminAiOrderingEvalRunDetailPage() {
           );
         }
 
-        return grading.guestValid ? (
-          <span className="font-medium">{grading.score}</span>
-        ) : (
-          <Badge variant="secondary">
-            {tDefault(
-              'admin.aiOrderingEval.grading.invalidTest',
-              'Invalid test',
-            )}
-          </Badge>
-        );
+        return <span className="font-medium">{grading.score}</span>;
       },
     },
     {

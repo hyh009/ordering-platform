@@ -6,7 +6,7 @@ import { Button } from '@/shared/components/ui/button';
 
 import type { EvalRunGrading } from '@/models/aiOrderingEval';
 
-/** A run's grading: the average, what it leaves out, and the button. */
+/** A run's grading: the average and the button. */
 export function EvalGradingCard({
   grading,
   canStart,
@@ -60,13 +60,6 @@ export function EvalGradingCard({
                 'Average assistant score (out of 100)',
               )}
             </span>
-          </p>
-          <p>
-            {tDefault(
-              'admin.aiOrderingEval.grading.invalidCount',
-              'Invalid guest tests, left out: {{count}}',
-              { count: grading.invalidCount },
-            )}
           </p>
           {isRunning ? (
             <p role="status">

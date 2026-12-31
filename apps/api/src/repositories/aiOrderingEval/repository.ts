@@ -13,6 +13,7 @@ import type {
   AiOrderingEvalConversationEntity,
   AiOrderingEvalConversationGrading,
   AiOrderingEvalGradingTranscript,
+  AiOrderingEvalKeptAssistant,
   AiOrderingEvalKeptGuest,
   AiOrderingEvalConversationSummary,
   AiOrderingEvalModelGrade,
@@ -146,6 +147,11 @@ export type AiOrderingEvalConversationRepository = {
   saveKeptGuest(
     conversationId: string,
     keptGuest: AiOrderingEvalKeptGuest,
+  ): Promise<void>;
+  /** Replaces an earlier kept assistant. */
+  saveKeptAssistant(
+    conversationId: string,
+    keptAssistant: AiOrderingEvalKeptAssistant,
   ): Promise<void>;
   /** Leaves the earlier results as they are. */
   saveGradeFailure(

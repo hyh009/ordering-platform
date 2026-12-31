@@ -117,6 +117,7 @@ export function AdminAiOrderingEvalConversationPage() {
 
       {vm.notice === 'in_progress' ? null : (
         <EvalGradeCard
+          cartDiffers={conversation.cartGrade === 'fail'}
           grading={conversation.grading}
           isSaving={vm.isSavingGrade}
           names={view.names}

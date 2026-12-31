@@ -383,10 +383,14 @@ const manualResources: Resource = {
             notCompared: '未比對',
           },
           cartResultColumn: '購物車結果',
+          matchRate: {
+            guestCaused: '顧客造成的不符（不列入）',
+          },
           grading: {
             answer: '回覆 {{number}}',
             assistantGrader: '助理評分員',
             assistantNotAsked: '沒有詢問助理評分員。',
+            guestCaused: '購物車不符是顧客造成的',
             guestGrader: '顧客評分員',
             guestIssueTask: {
               end: '結束步驟',
@@ -401,6 +405,10 @@ const manualResources: Resource = {
             },
             hideTranscript: '收合',
             input: '送出的本場對話',
+            guestNotGraded: '顧客未評分',
+            markGuestCaused: '標記為顧客造成的不符',
+            markNotGuestCaused: '標記為不是顧客造成的不符',
+            notGuestCaused: '購物車不符不是顧客造成的',
             instructions: '評分指示',
             noAnswer: '模型沒有回傳內容。',
             noTranscript: '沒有紀錄。重新評分一次就會記下來。',

@@ -40,8 +40,9 @@ import type {
 } from '@repo/shared';
 import type {
   AiOrderingEvalConversationEntity,
-  AiOrderingEvalGradeResult,
   AiOrderingEvalGraderTranscript,
+  AiOrderingEvalKeptAssistant,
+  AiOrderingEvalKeptGuest,
   AiOrderingEvalProblem,
   AiOrderingEvalRunEntity,
   AiOrderingEvalRunGrading,
@@ -75,6 +76,10 @@ type Graders = {
 
 /** The calls one grader made for one conversation. */
 type GraderUsage = { calls: number; usage?: AiOrderingTokenUsage };
+
+type AiOrderingEvalKeptResult =
+  | AiOrderingEvalKeptGuest
+  | AiOrderingEvalKeptAssistant;
 
 const addUsage = (
   first: AiOrderingTokenUsage | undefined,
@@ -214,7 +219,9 @@ export class AiOrderingEvalGradingService {
     await this.findGradeable(runId, conversationId);
 
     await this.deps.conversations.saveAdminGrade(conversationId, {
-      guestValid: request.guestValid,
+      ...(request.guestValid === undefined
+        ? {}
+        : { guestValid: request.guestValid }),
       problems: toAdminProblems(request.problems, run),
       updatedByUserId: userId,
       updatedAt: this.deps.now(),
@@ -279,9 +286,9 @@ export class AiOrderingEvalGradingService {
   }
 
   /**
-   * The guest's grader, then the assistant's, whatever the first found. The
-   * guest's result is kept before the second is asked, so a failure there does
-   * not ask the first again.
+   * The guest's grader, then the assistant's, whatever came of the first. When
+   * one of the two does not succeed, the other's result is kept, so the next
+   * attempt does not ask it again.
    */
   private async gradeConversation(
     run: AiOrderingEvalRunEntity,
@@ -289,46 +296,57 @@ export class AiOrderingEvalGradingService {
     { guest, assistant }: Graders,
     progress: AiOrderingEvalRunGrading,
   ): Promise<void> {
+    const context = { runId: run.id, conversationId: conversation.id };
     const guestSent: AiOrderingEvalGraderTranscript = {
       instructions: guest.instructions,
       input: buildGuestGradingInput(conversation, run.menu),
       answers: [],
     };
     let assistantSent: AiOrderingEvalGraderTranscript | undefined;
-    const kept = reusableGuest(conversation, guestSent, progress.model);
-    let guestUsage: GraderUsage;
-    const assistantUsage: GraderUsage = { calls: 0 };
-    let verdict: Pick<AiOrderingEvalGradeResult, 'guestValid' | 'guestIssues'>;
+    const keptGuest = reusable(
+      conversation.gradingKeptGuest,
+      guestSent,
+      progress.model,
+    );
+    let keptAssistant: AiOrderingEvalKeptAssistant | undefined;
+    let guestUsage: GraderUsage = { calls: 0 };
+    let assistantUsage: GraderUsage = { calls: 0 };
+    let verdict: ReturnType<typeof parseGuestResponse> | undefined;
     let problems: AiOrderingEvalProblem[];
 
     try {
-      if (kept) {
-        guestSent.answers = [...kept.answers];
-        guestUsage = {
-          calls: kept.calls,
-          ...(kept.usage ? { usage: kept.usage } : {}),
-        };
+      if (keptGuest) {
+        guestSent.answers = [...keptGuest.answers];
+        guestUsage = usedBy(keptGuest);
         verdict = {
-          guestValid: kept.guestValid,
-          ...(kept.guestIssues ? { guestIssues: kept.guestIssues } : {}),
+          guestValid: keptGuest.guestValid,
+          guestIssues: keptGuest.guestIssues ?? [],
         };
       } else {
-        guestUsage = { calls: 0 };
-        verdict = await this.ask(
-          guest.model,
-          guestSent,
-          (text) => parseGuestResponse(text, conversation.goal),
-          progress,
-          guestUsage,
-          { runId: run.id, conversationId: conversation.id },
-        );
+        try {
+          verdict = await this.ask(
+            guest.model,
+            guestSent,
+            (text) => parseGuestResponse(text, conversation.goal),
+            progress,
+            guestUsage,
+            context,
+          );
+        } catch (error) {
+          logger.warn(
+            { err: error, ...context },
+            'AI ordering eval guest could not be graded',
+          );
+        }
 
-        await this.deps.conversations.saveKeptGuest(conversation.id, {
-          ...guestSent,
-          ...guestUsage,
-          ...verdict,
-          model: { ...progress.model },
-        });
+        if (verdict) {
+          await this.deps.conversations.saveKeptGuest(conversation.id, {
+            ...guestSent,
+            ...guestUsage,
+            ...verdict,
+            model: { ...progress.model },
+          });
+        }
       }
 
       assistantSent = {
@@ -336,20 +354,32 @@ export class AiOrderingEvalGradingService {
         input: buildAssistantGradingInput(conversation, run.menu),
         answers: [],
       };
-      problems = await this.ask(
-        assistant.model,
+      keptAssistant = reusable(
+        conversation.gradingKeptAssistant,
         assistantSent,
-        (text) =>
-          parseAssistantResponse(
-            text,
-            AI_ORDERING_EVAL_PROBLEM_TYPES,
-            assistant.productIds,
-            conversation.turns.at(-1)?.turnNumber ?? 0,
-          ),
-        progress,
-        assistantUsage,
-        { runId: run.id, conversationId: conversation.id },
+        progress.model,
       );
+
+      if (keptAssistant) {
+        assistantSent.answers = [...keptAssistant.answers];
+        assistantUsage = usedBy(keptAssistant);
+        problems = keptAssistant.problems;
+      } else {
+        problems = await this.ask(
+          assistant.model,
+          assistantSent,
+          (text) =>
+            parseAssistantResponse(
+              text,
+              AI_ORDERING_EVAL_PROBLEM_TYPES,
+              assistant.productIds,
+              conversation.turns.at(-1)?.turnNumber ?? 0,
+            ),
+          progress,
+          assistantUsage,
+          context,
+        );
+      }
     } finally {
       await this.deps.conversations.saveGradingTranscript(conversation.id, {
         guest: guestSent,
@@ -372,8 +402,20 @@ export class AiOrderingEvalGradingService {
         ...(usage ? { usage } : {}),
         gradedAt: this.deps.now(),
       },
-      conversation.grading?.latest,
+      // Completing a result with its guest does not make a new one.
+      keptAssistant
+        ? conversation.grading?.previous
+        : conversation.grading?.latest,
     );
+
+    if (!verdict) {
+      await this.deps.conversations.saveKeptAssistant(conversation.id, {
+        ...assistantSent,
+        ...assistantUsage,
+        problems,
+        model: { ...progress.model },
+      });
+    }
   }
 
   /**
@@ -471,14 +513,12 @@ export class AiOrderingEvalGradingService {
   }
 }
 
-/** The kept guest result, if it answers what would be asked now. */
-function reusableGuest(
-  conversation: AiOrderingEvalConversationEntity,
+/** A kept result, if it answers what would be asked now. */
+function reusable<Kept extends AiOrderingEvalKeptResult>(
+  kept: Kept | undefined,
   sent: AiOrderingEvalGraderTranscript,
   model: AiOrderingEvalRunGrading['model'],
-) {
-  const kept = conversation.gradingKeptGuest;
-
+): Kept | undefined {
   return kept &&
     kept.model.provider === model.provider &&
     kept.model.model === model.model &&
@@ -487,6 +527,12 @@ function reusableGuest(
     ? kept
     : undefined;
 }
+
+/** The calls that made a kept result. */
+const usedBy = ({ calls, usage }: AiOrderingEvalKeptResult): GraderUsage => ({
+  calls,
+  ...(usage ? { usage } : {}),
+});
 
 /** The admin's problems, each with what its type needs and nothing else. */
 function toAdminProblems(

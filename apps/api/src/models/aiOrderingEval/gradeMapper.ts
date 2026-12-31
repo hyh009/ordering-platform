@@ -94,6 +94,14 @@ function effectiveResult(
   return conversation.grading?.admin ?? conversation.grading?.latest;
 }
 
+/** The admin's word on the guest, else the model's. */
+function guestValidInUse({ grading }: GradedConversation): boolean | undefined {
+  return grading?.admin?.guestValid ?? grading?.latest?.guestValid;
+}
+
+const guestValidField = (guestValid: boolean | undefined) =>
+  guestValid === undefined ? {} : { guestValid };
+
 export function toAiOrderingEvalConversationGradingDto(
   conversation: GradedConversation,
 ): AiOrderingEvalConversationGradingDto {
@@ -109,7 +117,12 @@ export function toAiOrderingEvalConversationGradingDto(
         : error
           ? 'failed'
           : 'not_graded',
-    ...(result ? { score: score(result), guestValid: result.guestValid } : {}),
+    ...(result
+      ? {
+          score: score(result),
+          ...guestValidField(guestValidInUse(conversation)),
+        }
+      : {}),
     changed: Boolean(conversation.grading?.admin),
     ...(error ? { error } : {}),
   };
@@ -119,7 +132,7 @@ function toModelGradeDto(
   grade: AiOrderingEvalModelGrade,
 ): AiOrderingEvalModelGradeDto {
   return {
-    guestValid: grade.guestValid,
+    ...guestValidField(grade.guestValid),
     ...(grade.guestIssues ? { guestIssues: grade.guestIssues } : {}),
     ...(grade.guestReason ? { guestReason: grade.guestReason } : {}),
     score: score(grade),
@@ -191,7 +204,6 @@ export function toAiOrderingEvalRunGradingDto(
     const result = effectiveResult(conversation);
     return result ? [result] : [];
   });
-  const valid = results.filter((result) => result.guestValid);
   const changedCount = gradeable.filter((c) => c.grading?.admin).length;
   const now = agreement(gradeable, 'latest');
   const last = agreement(gradeable, 'previous');
@@ -203,14 +215,13 @@ export function toAiOrderingEvalRunGradingDto(
     done: grading?.done ?? 0,
     failed: grading?.failed ?? 0,
     averageScore:
-      valid.length > 0
+      results.length > 0
         ? Math.round(
-            (valid.reduce((sum, result) => sum + score(result), 0) /
-              valid.length) *
+            (results.reduce((sum, result) => sum + score(result), 0) /
+              results.length) *
               10,
           ) / 10
         : null,
-    invalidCount: results.length - valid.length,
     changedCount,
     ...(now.compared > 0
       ? { agreement: { now, ...(last.compared > 0 ? { last } : {}) } }

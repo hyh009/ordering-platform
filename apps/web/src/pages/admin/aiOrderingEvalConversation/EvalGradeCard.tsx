@@ -20,12 +20,14 @@ import type {
 import type { ReactNode } from 'react';
 
 /**
- * A conversation's grading, the guest's apart from the assistant's: whether the
- * test counts, the score, the problems with their buttons on the right, and
- * beside an admin's result the model's own.
+ * A conversation's grading, the guest's apart from the assistant's: what the
+ * guest did badly and whether it made the cart differ, the score, the problems
+ * with their buttons on the right, and beside an admin's result the model's
+ * own.
  */
 export function EvalGradeCard({
   grading,
+  cartDiffers,
   problemTypes,
   names,
   isSaving,
@@ -36,6 +38,8 @@ export function EvalGradeCard({
   onBackToModel,
 }: {
   grading: EvalGradingDetail;
+  /** The final cart is not the goal's: whose doing is then a question. */
+  cartDiffers: boolean;
   problemTypes: EvalProblemType[];
   names: EvalMenuNames;
   isSaving: boolean;
@@ -68,7 +72,7 @@ export function EvalGradeCard({
     );
   }
 
-  const listProps = { problemTypes, names };
+  const listProps = { problemTypes, names, cartDiffers };
   const comparison = grading.changed ? modelResult : undefined;
 
   return (
@@ -76,7 +80,7 @@ export function EvalGradeCard({
       title={title}
       action={
         <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {status === 'graded' ? (
+          {status === 'graded' && cartDiffers ? (
             <Button
               disabled={isSaving}
               size="sm"
@@ -84,14 +88,14 @@ export function EvalGradeCard({
               variant="outline"
               onClick={onToggleGuestValid}
             >
-              {grading.guestValid
+              {grading.guestValid === false
                 ? tDefault(
-                    'admin.aiOrderingEval.grading.markInvalid',
-                    'Mark guest test invalid',
+                    'admin.aiOrderingEval.grading.markNotGuestCaused',
+                    'Mark cart difference as not the guest’s',
                   )
                 : tDefault(
-                    'admin.aiOrderingEval.grading.markValid',
-                    'Mark guest test valid',
+                    'admin.aiOrderingEval.grading.markGuestCaused',
+                    'Mark cart difference as the guest’s',
                   )}
             </Button>
           ) : null}
@@ -144,7 +148,7 @@ export function EvalGradeCard({
             }
             guestIssues={grading.guestIssues}
             guestReason={grading.guestReason}
-            guestValid={grading.guestValid ?? true}
+            guestValid={grading.guestValid}
             score={grading.score ?? 0}
             {...listProps}
             problems={grading.problems ?? []}
@@ -227,6 +231,7 @@ function Result({
   guestValid,
   guestIssues,
   guestReason,
+  cartDiffers,
   problems,
   problemTypes,
   names,
@@ -234,7 +239,8 @@ function Result({
 }: {
   heading: string | null;
   score: number;
-  guestValid: boolean;
+  guestValid: boolean | undefined;
+  cartDiffers: boolean;
   guestIssues: EvalGuestIssue[] | undefined;
   guestReason: string | undefined;
   problems: EvalProblem[];
@@ -263,23 +269,28 @@ function Result({
           <h4 className="font-medium">
             {tDefault('admin.aiOrderingEval.speaker.guest', 'Simulated guest')}
           </h4>
-          {guestValid ? (
+          {guestValid === undefined ? (
             <Badge variant="outline">
               {tDefault(
-                'admin.aiOrderingEval.grading.validTest',
-                'Guest test valid',
+                'admin.aiOrderingEval.grading.guestNotGraded',
+                'Guest not graded',
               )}
             </Badge>
-          ) : (
-            <Badge variant="secondary">
-              {tDefault(
-                'admin.aiOrderingEval.grading.invalidLeftOut',
-                'Guest test invalid: left out of the average',
-              )}
+          ) : cartDiffers ? (
+            <Badge variant={guestValid ? 'outline' : 'secondary'}>
+              {guestValid
+                ? tDefault(
+                    'admin.aiOrderingEval.grading.notGuestCaused',
+                    'Cart difference not caused by the guest',
+                  )
+                : tDefault(
+                    'admin.aiOrderingEval.grading.guestCaused',
+                    'Cart difference caused by the guest',
+                  )}
             </Badge>
-          )}
+          ) : null}
         </div>
-        {!guestValid && guestReason ? (
+        {guestValid === false && guestReason ? (
           <p className="whitespace-pre-line text-muted-foreground wrap-anywhere">
             {guestReason}
           </p>

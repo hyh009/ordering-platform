@@ -48,10 +48,14 @@ export type AiOrderingEvalGuestIssue = {
 };
 
 export type AiOrderingEvalGradeResult = {
-  guestValid: boolean;
+  /**
+   * False when the guest caused the final cart to differ from its goal. Absent
+   * when nothing has said: the guest grader did not succeed.
+   */
+  guestValid?: boolean;
   /** The guest's shortcomings, valid or not. The grading model's results only. */
   guestIssues?: AiOrderingEvalGuestIssue[];
-  /** Why the guest test is invalid, on results stored before `guestIssues`. */
+  /** Why `guestValid` is false, on results stored before `guestIssues`. */
   guestReason?: string;
   problems: AiOrderingEvalProblem[];
 };
@@ -93,6 +97,17 @@ export type AiOrderingEvalKeptGuest = AiOrderingEvalGraderTranscript & {
   model: AiOrderingEvalModelChoice;
   usage?: AiOrderingTokenUsage;
   calls: number;
+};
+
+/**
+ * The assistant result of a grading whose guest grader did not succeed, kept so
+ * the next attempt asks only the guest's. Reused as the kept guest is.
+ */
+export type AiOrderingEvalKeptAssistant = AiOrderingEvalGraderTranscript & {
+  problems: AiOrderingEvalProblem[];
+  model: AiOrderingEvalModelChoice;
+  calls: number;
+  usage?: AiOrderingTokenUsage;
 };
 
 /** A conversation's gradings. Scores are not stored. */
@@ -257,6 +272,7 @@ export type AiOrderingEvalConversationEntity = {
   gradingTranscript?: AiOrderingEvalGradingTranscript;
   /** As the transcript is. Removed once a full result is saved. */
   gradingKeptGuest?: AiOrderingEvalKeptGuest;
+  gradingKeptAssistant?: AiOrderingEvalKeptAssistant;
   error?: string;
   startedAt?: Date;
   finishedAt?: Date;
@@ -279,6 +295,7 @@ export type AiOrderingEvalConversationSummary = Omit<
   | 'models'
   | 'gradingTranscript'
   | 'gradingKeptGuest'
+  | 'gradingKeptAssistant'
 > & { turnCount: number };
 
 /**

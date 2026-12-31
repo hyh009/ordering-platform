@@ -177,6 +177,7 @@ const mocks = vi.hoisted(() => {
             trace: _trace,
             simulatorTrace: _simulatorTrace,
             gradingKeptGuest: _gradingKeptGuest,
+            gradingKeptAssistant: _gradingKeptAssistant,
             invalidOutputs: _invalid,
             brief: _brief,
             models: _models,
@@ -266,6 +267,7 @@ const mocks = vi.hoisted(() => {
       const found = conversations.find((c) => c.id === conversationId)!;
       const { failure: _failure, ...grading } = found.grading ?? {};
       delete found.gradingKeptGuest;
+      delete found.gradingKeptAssistant;
 
       found.grading = {
         ...grading,
@@ -276,6 +278,10 @@ const mocks = vi.hoisted(() => {
     async saveKeptGuest(conversationId, keptGuest) {
       const found = conversations.find((c) => c.id === conversationId)!;
       found.gradingKeptGuest = copy(keptGuest);
+    },
+    async saveKeptAssistant(conversationId, keptAssistant) {
+      const found = conversations.find((c) => c.id === conversationId)!;
+      found.gradingKeptAssistant = copy(keptAssistant);
     },
     async saveGradeFailure(conversationId, failure) {
       const found = conversations.find((c) => c.id === conversationId)!;
@@ -1272,7 +1278,7 @@ describe('admin AI ordering eval grading API', () => {
   /** The guest grader's answer. */
   const guest = (guestValid = true, ...reasons: string[]) =>
     JSON.stringify({
-      guestValid,
+      guestCausedMismatch: !guestValid,
       guestIssues: reasons.map((reason) => ({
         type: 'missed',
         step: 1,
@@ -1411,15 +1417,18 @@ describe('admin AI ordering eval grading API', () => {
       // An invalid guest: the assistant is graded all the same.
       guest(false, '第 1 步沒有做。'),
       graded([misleading('medium')]),
-      // Unreadable twice: asked once more, then recorded as failed.
+      // Each grader unreadable twice: asked once more, then recorded as failed.
+      'not json',
+      'not json',
       'not json',
       'not json',
     ]);
 
     const run = await grade();
 
-    expect(prompts).toHaveLength(6);
+    expect(prompts).toHaveLength(8);
     expect(prompts[5]).toEqual(prompts[4]);
+    expect(prompts[7]).toEqual(prompts[6]);
     // Each grader's first message is the same for the whole run.
     expect(prompts[2]![0]).toBe(prompts[0]![0]);
     expect(prompts[1]![0]).not.toBe(prompts[0]![0]);
@@ -1432,14 +1441,13 @@ describe('admin AI ordering eval grading API', () => {
       total: 3,
       done: 3,
       failed: 1,
-      averageScore: 80,
-      invalidCount: 1,
+      averageScore: 86,
       changedCount: 0,
       notComparable: false,
       model: { provider: 'bedrock-mantle', model: 'openai.gpt-oss-120b' },
-      usage: { calls: 6, inputTokens: 6000, outputTokens: 600 },
+      usage: { calls: 8, inputTokens: 8000, outputTokens: 800 },
     });
-    expect(run.grading.usage.costUsd).toBeCloseTo(0.00126, 6);
+    expect(run.grading.usage.costUsd).toBeCloseTo(0.00168, 6);
     expect(run.usage).toBeUndefined();
     expect(
       run.conversations.map((c: { grading: object }) => c.grading),
@@ -1474,9 +1482,10 @@ describe('admin AI ordering eval grading API', () => {
       guest: { answers: [guest()] },
       assistant: { answers: [expect.stringContaining('misleading')] },
     });
-    expect((await readConversation('c5')).gradingTranscript).not.toHaveProperty(
-      'assistant',
-    );
+    expect((await readConversation('c5')).gradingTranscript).toMatchObject({
+      guest: { answers: ['not json', 'not json'] },
+      assistant: { answers: ['not json', 'not json'] },
+    });
     expect(mocks.conversations()[0]?.grading?.latest?.standard).toEqual(
       AI_ORDERING_EVAL_PROBLEM_TYPES,
     );
@@ -1567,14 +1576,17 @@ describe('admin AI ordering eval grading API', () => {
 
   it('does not ask again when the call itself fails', async () => {
     seed([{}]);
-    const prompts = scriptedGrader([new Error('no quota'), guest()]);
+    const prompts = scriptedGrader([
+      new Error('no quota'),
+      new Error('no quota'),
+    ]);
 
     const run = await grade();
 
-    expect(prompts).toHaveLength(1);
+    expect(prompts).toHaveLength(2);
     expect(run.grading).toMatchObject({
       failed: 1,
-      usage: { calls: 1, callsWithoutUsage: 1 },
+      usage: { calls: 2, callsWithoutUsage: 2 },
     });
   });
 
@@ -1583,6 +1595,7 @@ describe('admin AI ordering eval grading API', () => {
     scriptedGrader([
       guest(),
       graded([misleading('medium')]),
+      new Error('no quota'),
       new Error('no quota'),
     ]);
     await grade();
@@ -1676,6 +1689,103 @@ describe('admin AI ordering eval grading API', () => {
     expect(prompts).toHaveLength(4);
     expect(prompts[2]![0]).toBe(prompts[0]![0]);
     expect(mocks.conversations()[0]).not.toHaveProperty('gradingKeptGuest');
+  });
+
+  it('grades the assistant when the guest grader fails', async () => {
+    seed([{}]);
+    const prompts = scriptedGrader([
+      new Error('no quota'),
+      graded([misleading('medium')]),
+      guest(false, '多點了。'),
+    ]);
+
+    const run = await grade();
+
+    expect(run.grading).toMatchObject({ failed: 0, averageScore: 92 });
+    expect(run.conversations[0].grading).toMatchObject({
+      status: 'graded',
+      score: 92,
+    });
+    expect(run.conversations[0].grading).not.toHaveProperty('guestValid');
+    const first = await readConversation('c1');
+    expect(first.grading).not.toHaveProperty('guestIssues');
+    expect(first.grading.modelResult).not.toHaveProperty('guestValid');
+    expect(first).not.toHaveProperty('gradingKeptAssistant');
+
+    const again = await grade();
+
+    // Only the guest grader is asked again.
+    expect(prompts).toHaveLength(3);
+    expect(prompts[2]).toEqual(prompts[0]);
+    expect(again.grading).toMatchObject({
+      averageScore: 92,
+      usage: { calls: 1 },
+    });
+    expect((await readConversation('c1')).grading).toMatchObject({
+      guestValid: false,
+      guestIssues: [guestIssue('多點了。')],
+      score: 92,
+    });
+    expect((await readConversation('c1')).gradingTranscript).toMatchObject({
+      guest: { answers: [guest(false, '多點了。')] },
+      assistant: { answers: [expect.stringContaining('misleading')] },
+    });
+    const stored = mocks.conversations()[0];
+    expect(stored).not.toHaveProperty('gradingKeptAssistant');
+    // The kept assistant call is still the conversation's, and finishing a
+    // result is not a new one to compare with.
+    expect(stored?.grading?.latest).toMatchObject({
+      calls: 2,
+      usage: { inputTokens: 2000 },
+    });
+    expect(stored?.grading).not.toHaveProperty('previous');
+  });
+
+  it('keeps the assistant result while the guest grader keeps failing', async () => {
+    seed([{}]);
+    const prompts = scriptedGrader([
+      new Error('no quota'),
+      graded([misleading('medium')]),
+      new Error('no quota'),
+      guest(),
+    ]);
+    await grade();
+    await grade();
+
+    await grade();
+
+    expect(prompts).toHaveLength(4);
+    expect((await readConversation('c1')).grading).toMatchObject({
+      guestValid: true,
+      score: 92,
+    });
+  });
+
+  it('takes an admin result that says nothing of the guest as is', async () => {
+    seed([{}]);
+    scriptedGrader([new Error('no quota'), graded(), guest(false, '多點了。')]);
+    await grade();
+
+    const saved = await save('c1', { problems: [] });
+
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(mocks.conversations()[0]?.grading?.admin).not.toHaveProperty(
+      'guestValid',
+    );
+    expect((await readConversation('c1')).grading).not.toHaveProperty(
+      'guestValid',
+    );
+
+    await grade();
+
+    // What the admin did not say, the model's latest result does.
+    expect((await readConversation('c1')).grading).toMatchObject({
+      guestValid: false,
+      changed: true,
+    });
+    expect((await readRun()).conversations[0].grading).toMatchObject({
+      guestValid: false,
+    });
   });
 
   it('reads and scores a result and transcript stored before the split', async () => {

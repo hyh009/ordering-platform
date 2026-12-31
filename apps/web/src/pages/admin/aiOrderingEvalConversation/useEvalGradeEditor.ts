@@ -193,7 +193,8 @@ export function useEvalGradeEditor({
 
     const request = toEvalGradeRequest(conversation.grading);
 
-    await change({ ...request, guestValid: !request.guestValid });
+    // Unsaid reads as not the guest's doing, so the first press says it is.
+    await change({ ...request, guestValid: request.guestValid === false });
   };
 
   const backToModel = async () => {

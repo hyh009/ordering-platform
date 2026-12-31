@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { toEvalGroupFormValues, toEvalRuleFormValues } from './formMapper';
 import {
+  toEvalGradeRequest,
   keepSharedEvalGroupIds,
   toGenerateEvalGoalsRequest,
   toSaveEvalGroupRequest,
@@ -83,6 +84,18 @@ describe('the eval form mappers', () => {
       scope: 'store',
       organizationId: 'org-1',
       storeId: 'store-1',
+    });
+  });
+});
+
+describe('toEvalGradeRequest', () => {
+  it('says nothing of the guest where the result does not', () => {
+    const grading = { status: 'graded' as const, changed: false };
+
+    expect(toEvalGradeRequest(grading)).toEqual({ problems: [] });
+    expect(toEvalGradeRequest({ ...grading, guestValid: false })).toEqual({
+      guestValid: false,
+      problems: [],
     });
   });
 });
