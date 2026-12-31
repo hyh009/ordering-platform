@@ -7,8 +7,10 @@
 import {
   AI_ORDERING_EVAL_GRADE_LIMITS,
   AI_ORDERING_EVAL_NO_PRODUCT,
+  aiOrderingEvalGuestIssueTypes,
   aiOrderingEvalProblemLevels,
 } from '@repo/shared';
+import { toGuestIssue } from '@src/modules/aiOrdering/evaluation/conversationGrading/guestIssue';
 import { preprocessGradingAnswer } from '@src/modules/aiOrdering/evaluation/conversationGrading/preprocess';
 import { fitProblemToType } from '@src/modules/aiOrdering/evaluation/conversationGrading/problem';
 import { z } from 'zod';
@@ -18,6 +20,7 @@ import type {
   AiOrderingEvalProblem,
 } from '@src/models/aiOrderingEval/model';
 import type { AiOrderingEvalProblemType } from '@src/modules/aiOrdering/evaluation/conversationGrading/problemTypes';
+import type { SimulatorGoal } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
 /** Strict mode takes only objects with every property required, and no other. */
 const strictObject = (properties: Record<string, unknown>) => ({
@@ -34,7 +37,14 @@ const nullable = (schema: Record<string, unknown>) => ({
 export function guestResponseSchema(): Record<string, unknown> {
   return strictObject({
     guestValid: { type: 'boolean' },
-    guestReason: nullable({ type: 'string' }),
+    guestIssues: {
+      type: 'array',
+      items: strictObject({
+        type: { type: 'string', enum: [...aiOrderingEvalGuestIssueTypes] },
+        step: nullable({ type: 'integer' }),
+        reason: { type: 'string' },
+      }),
+    },
   });
 }
 
@@ -75,13 +85,24 @@ const cut = (limit: number) => (text: string) =>
         .replace(/[\uD800-\uDBFF]$/, '')
         .trim();
 
+const reasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .transform(cut(AI_ORDERING_EVAL_GRADE_LIMITS.reasonLength));
+
 const guestAnswerSchema = z.object({
   guestValid: z.boolean(),
-  guestReason: z
-    .string()
-    .trim()
-    .transform(cut(AI_ORDERING_EVAL_GRADE_LIMITS.guestReasonLength))
-    .nullish(),
+  guestIssues: z
+    .array(
+      z.object({
+        type: z.enum(aiOrderingEvalGuestIssueTypes),
+        // Any number: one that is no step of the goal is read as none.
+        step: z.number().nullish(),
+        reason: reasonSchema,
+      }),
+    )
+    .max(AI_ORDERING_EVAL_GRADE_LIMITS.guestIssues),
 });
 
 /** `turnCount` is the conversation's: a problem cannot be outside it. */
@@ -108,11 +129,7 @@ const assistantAnswerSchema = (turnCount: number) => {
               .trim()
               .transform(cut(AI_ORDERING_EVAL_GRADE_LIMITS.subjectLength))
               .nullish(),
-            reason: z
-              .string()
-              .trim()
-              .min(1)
-              .transform(cut(AI_ORDERING_EVAL_GRADE_LIMITS.reasonLength)),
+            reason: reasonSchema,
           })
           .refine((problem) => problem.lastTurn >= problem.firstTurn, {
             message: 'lastTurn is before firstTurn',
@@ -125,17 +142,19 @@ const assistantAnswerSchema = (turnCount: number) => {
 const readJson = (text: string): unknown =>
   JSON.parse(preprocessGradingAnswer(text));
 
-/** The guest grader's answer. Throws when it is malformed. */
+/**
+ * The guest grader's answer about the guest that played `goal`. Throws when it
+ * is malformed.
+ */
 export function parseGuestResponse(
   text: string,
-): Pick<AiOrderingEvalGradeResult, 'guestValid' | 'guestReason'> {
+  goal: SimulatorGoal,
+): Required<Pick<AiOrderingEvalGradeResult, 'guestValid' | 'guestIssues'>> {
   const answer = guestAnswerSchema.parse(readJson(text));
 
   return {
     guestValid: answer.guestValid,
-    ...(!answer.guestValid && answer.guestReason
-      ? { guestReason: answer.guestReason }
-      : {}),
+    guestIssues: answer.guestIssues.map((issue) => toGuestIssue(issue, goal)),
   };
 }
 

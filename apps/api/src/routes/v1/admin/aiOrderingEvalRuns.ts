@@ -166,6 +166,9 @@ router.use(requireAuth, requireSuperAdmin());
  *               kind:
  *                 type: string
  *                 enum: [order, landmine, question, end]
+ *               ruleName:
+ *                 type: string
+ *                 description: The rule a one-off task step comes from.
  *               expectedCart:
  *                 type: array
  *                 items:
@@ -749,6 +752,28 @@ router.use(requireAuth, requireSuperAdmin());
  *             points:
  *               type: integer
  *               description: What this entry takes off the assistant. 0 for the guest's and for a repeat.
+ *     AiOrderingEvalGuestIssue:
+ *       type: object
+ *       required: [type, step, reason]
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [missed, poor]
+ *           description: Off the goal, or handled poorly.
+ *         step:
+ *           type: integer
+ *           nullable: true
+ *           description: The step's number in the goal; null when it belongs to none.
+ *         stepKind:
+ *           type: string
+ *           enum: [order, landmine, question, end]
+ *           description: Present when `step` is a number.
+ *         ruleName:
+ *           type: string
+ *           description: The one-off task's rule, when it is known.
+ *         reason:
+ *           type: string
+ *           maxLength: 500
  *     AiOrderingEvalConversationGrading:
  *       type: object
  *       required: [status, changed]
@@ -760,9 +785,14 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: integer
  *         guestValid:
  *           type: boolean
+ *         guestIssues:
+ *           type: array
+ *           description: One conversation's read only. What the grading model found the guest did badly, whether valid or not; `modelResult` carries the same field. Absent on an admin's result and on results stored with `guestReason`.
+ *           items:
+ *             $ref: '#/components/schemas/AiOrderingEvalGuestIssue'
  *         guestReason:
  *           type: string
- *           description: One conversation's read only. Why the grading model found the guest test invalid, up to 2000 characters; `modelResult` carries the same field.
+ *           description: One conversation's read only. On results stored before `guestIssues`, why the guest test was invalid; `modelResult` carries the same field.
  *         changed:
  *           type: boolean
  *           description: The result shown is the admin's.
@@ -779,6 +809,12 @@ router.use(requireAuth, requireSuperAdmin());
  *           properties:
  *             guestValid:
  *               type: boolean
+ *             guestIssues:
+ *               type: array
+ *               items:
+ *                 $ref: '#/components/schemas/AiOrderingEvalGuestIssue'
+ *             guestReason:
+ *               type: string
  *             score:
  *               type: integer
  *             problems:

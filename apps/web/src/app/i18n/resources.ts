@@ -388,6 +388,17 @@ const manualResources: Resource = {
             assistantGrader: '助理評分員',
             assistantNotAsked: '沒有詢問助理評分員。',
             guestGrader: '顧客評分員',
+            guestIssueTask: {
+              end: '結束步驟',
+              landmine: '一次性任務',
+              order: '點餐步驟',
+              outside: '目標以外',
+              question: '詢問步驟',
+            },
+            guestIssueType: {
+              missed: '沒照目標',
+              poor: '處理不好',
+            },
             hideTranscript: '收合',
             input: '送出的本場對話',
             instructions: '評分指示',

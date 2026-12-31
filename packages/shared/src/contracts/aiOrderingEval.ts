@@ -88,6 +88,8 @@ export const aiOrderingEvalGoalSchema = z.object({
       z.object({
         text: evalTextSchema,
         kind: z.enum(aiOrderingEvalStepKinds),
+        /** The rule a one-off task step comes from. */
+        ruleName: aiOrderingEvalNameSchema.optional(),
         expectedCart: z.array(expectedLineSchema).max(50).optional(),
       }),
     )
@@ -171,6 +173,12 @@ export const aiOrderingEvalProblemLevels = [
 /** Who caused a problem. Only the assistant's cost points. */
 export const aiOrderingEvalProblemSides = ['assistant', 'guest'] as const;
 
+/** How the simulated guest fell short: off its goal, or handled poorly. */
+export const aiOrderingEvalGuestIssueTypes = ['missed', 'poor'] as const;
+
+export type AiOrderingEvalGuestIssueType =
+  (typeof aiOrderingEvalGuestIssueTypes)[number];
+
 /** What a repeated problem is counted once per. */
 export const aiOrderingEvalProblemScopes = [
   'product',
@@ -186,8 +194,7 @@ export const AI_ORDERING_EVAL_GRADE_LIMITS = {
   problems: 100,
   turnNumber: 1000,
   reasonLength: 500,
-  /** The guest grader may list several things in its one reason. */
-  guestReasonLength: 2000,
+  guestIssues: 50,
   subjectLength: 120,
 } as const;
 
@@ -384,9 +391,26 @@ export type AiOrderingEvalConversationGradingDto = {
   error?: string;
 };
 
+/**
+ * One thing the simulated guest did badly. What the step is about is kept with
+ * it, since a step number means something only inside its own goal.
+ */
+export type AiOrderingEvalGuestIssueDto = {
+  type: AiOrderingEvalGuestIssueType;
+  /** The step's number in the goal; null when it belongs to none. */
+  step: number | null;
+  /** Present when `step` is a number. */
+  stepKind?: (typeof aiOrderingEvalStepKinds)[number];
+  /** The one-off task's rule, when it is known. */
+  ruleName?: string;
+  reason: string;
+};
+
 export type AiOrderingEvalModelGradeDto = {
   guestValid: boolean;
-  /** Why the guest test is invalid, when the model said. */
+  /** Absent on results stored with `guestReason`. */
+  guestIssues?: AiOrderingEvalGuestIssueDto[];
+  /** Results stored before issues: why the guest test is invalid. */
   guestReason?: string;
   score: number;
   problems: AiOrderingEvalProblemDto[];
@@ -400,7 +424,8 @@ export type AiOrderingEvalModelGradeDto = {
 
 export type AiOrderingEvalConversationGradingDetailDto =
   AiOrderingEvalConversationGradingDto & {
-    /** The result in use's; an admin's result has none. */
+    /** The result in use's; an admin's result has neither. */
+    guestIssues?: AiOrderingEvalGuestIssueDto[];
     guestReason?: string;
     /** The problems of the result in use: the admin's, else the model's. */
     problems?: AiOrderingEvalProblemDto[];

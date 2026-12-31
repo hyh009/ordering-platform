@@ -30,6 +30,8 @@ export type SimulatorGoalStep = {
   /** What the guest does at this step, in the goal's language. */
   text: string;
   kind: SimulatorStepKind;
+  /** The rule a one-off task step comes from, for reporting. */
+  ruleName?: string;
   /**
    * The guest's own cart once this step is done, counting every step before it.
    * For grading the final cart, and for some goals the turn prompt says how

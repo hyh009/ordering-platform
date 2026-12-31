@@ -20,6 +20,10 @@ export type { EvalChatItem, EvalChatTurn } from './chatTurns';
 export * from './display';
 export * from './formMapper';
 export { toEvalGoalView } from './goalView';
+export {
+  EVAL_GUEST_ISSUE_TYPE_LABELS,
+  toEvalGuestIssueTask,
+} from './guestIssue';
 export type { EvalGoalSummary } from './goalView';
 export { buildEvalMenuNames, toEvalCartLineViews } from './menuNames';
 export type { EvalCartLineView, EvalMenuNames } from './menuNames';

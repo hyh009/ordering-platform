@@ -2,14 +2,17 @@ import { useAppTranslation } from '@/app/i18n';
 import { EvalCard } from '@/features/admin/aiOrderingEval/components/EvalCard';
 import {
   AI_ORDERING_EVAL_NO_PRODUCT,
+  EVAL_GUEST_ISSUE_TYPE_LABELS,
   EVAL_PROBLEM_LEVEL_LABELS,
   formatEvalCost,
+  toEvalGuestIssueTask,
 } from '@/models/aiOrderingEval';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 
 import type {
   EvalGradingDetail,
+  EvalGuestIssue,
   EvalMenuNames,
   EvalProblem,
   EvalProblemType,
@@ -139,6 +142,7 @@ export function EvalGradeCard({
                   )
                 : null
             }
+            guestIssues={grading.guestIssues}
             guestReason={grading.guestReason}
             guestValid={grading.guestValid ?? true}
             score={grading.score ?? 0}
@@ -178,6 +182,7 @@ export function EvalGradeCard({
               'admin.aiOrderingEval.grading.modelResult',
               'Model’s latest result',
             )}
+            guestIssues={comparison.guestIssues}
             guestReason={comparison.guestReason}
             guestValid={comparison.guestValid}
             score={comparison.score}
@@ -220,6 +225,7 @@ function Result({
   heading,
   score,
   guestValid,
+  guestIssues,
   guestReason,
   problems,
   problemTypes,
@@ -229,6 +235,7 @@ function Result({
   heading: string | null;
   score: number;
   guestValid: boolean;
+  guestIssues: EvalGuestIssue[] | undefined;
   guestReason: string | undefined;
   problems: EvalProblem[];
   problemTypes: EvalProblemType[];
@@ -277,6 +284,7 @@ function Result({
             {guestReason}
           </p>
         ) : null}
+        {guestIssues?.length ? <GuestIssueList issues={guestIssues} /> : null}
         {guestEntries.length > 0 ? (
           <ProblemList {...listProps} entries={guestEntries} />
         ) : null}
@@ -300,6 +308,34 @@ function Result({
         <ProblemList {...listProps} entries={assistantEntries} />
       </section>
     </div>
+  );
+}
+
+function GuestIssueList({ issues }: { issues: EvalGuestIssue[] }) {
+  const { tDefault } = useAppTranslation();
+
+  return (
+    <ul className="divide-y divide-border">
+      {issues.map((issue, index) => {
+        const type = EVAL_GUEST_ISSUE_TYPE_LABELS[issue.type];
+        const task = toEvalGuestIssueTask(issue);
+
+        return (
+          <li key={index} className="flex flex-wrap items-center gap-2 py-2">
+            <span className="font-medium">
+              {tDefault(type.key, type.fallback)}
+              {' · '}
+              {typeof task === 'string'
+                ? task
+                : tDefault(task.key, task.fallback)}
+            </span>
+            <span className="min-w-40 flex-1 wrap-anywhere">
+              {issue.reason}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

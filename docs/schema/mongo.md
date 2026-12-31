@@ -485,7 +485,7 @@ classDiagram
   note for AiOrderingEvalRun "collection: aiOrderingEvalRuns\nsuper admin eval batch; menu snapshotted at start\ngrading: progress and token usage of the latest grading pass; running ones are marked interrupted at startup\nunique: id\nindex: createdAt desc"
   note for AiOrderingEvalRule "collection: aiOrderingEvalRules\ncustom rules only; built-in ones ship in code\ncustom action kinds: instruction, order_size\npublic id: _id"
   note for AiOrderingEvalGroup "collection: aiOrderingEvalGroups\nno storeId: shared by every store\nruleIds may name built-in rules\npublic id: _id"
-  note for AiOrderingEvalConversation "collection: aiOrderingEvalConversations\ncreated pending with its run; turns pushed as they finish\ngrading: model results keep a copy of the standard and points; scores are computed on read\nunique: id\nindex: runId + index"
+  note for AiOrderingEvalConversation "collection: aiOrderingEvalConversations\ncreated pending with its run; turns pushed as they finish\ngrading: model results keep a copy of the standard and points; scores are computed on read\nguest results list guestIssues (type, step or null, stepKind, ruleName, reason); earlier ones hold guestReason\nunique: id\nindex: runId + index"
 ```
 
 ## Status Values

@@ -647,6 +647,7 @@ function toSimulatorGoal(goal: AiOrderingEvalGoal): SimulatorGoal {
     steps: goal.steps.map((step) => ({
       text: step.text,
       kind: step.kind,
+      ...(step.ruleName ? { ruleName: step.ruleName } : {}),
       ...(step.expectedCart
         ? {
             expectedCart: step.expectedCart.map((line) => ({

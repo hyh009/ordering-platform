@@ -510,6 +510,25 @@ describe('admin AI ordering eval API', () => {
     expect(mocks.runs()).toEqual([]);
   });
 
+  it('keeps the rule a goal’s step comes from', async () => {
+    useModels(fakeRuntime([]), scriptedGuest([leave()]).model);
+    const goals = [
+      riceGoal({
+        steps: [{ text: '先問再點', kind: 'landmine', ruleName: '先問價格' }],
+      }),
+    ];
+
+    const start = await request(app)
+      .post(BASE)
+      .set('Authorization', admin())
+      .send({ storeId: AI_ORDERING_STORE_FIXTURE.id, goals });
+
+    expect(start.status, JSON.stringify(start.body)).toBe(202);
+    expect(mocks.runs()[0]?.goals).toEqual(goals);
+    await waitForRun(start.body.data.run.id, 'finished');
+    mocks.conversationRepository.appendTurn.mockClear();
+  });
+
   it('runs every goal in the background and stores turns, result and trace', async () => {
     useModels(
       fakeRuntime([riceProposal(), new AIMessage('白飯加好了。')]),
@@ -1251,8 +1270,23 @@ describe('admin AI ordering eval grading API', () => {
   });
 
   /** The guest grader's answer. */
-  const guest = (guestValid = true, guestReason: string | null = null) =>
-    JSON.stringify({ guestValid, guestReason });
+  const guest = (guestValid = true, ...reasons: string[]) =>
+    JSON.stringify({
+      guestValid,
+      guestIssues: reasons.map((reason) => ({
+        type: 'missed',
+        step: 1,
+        reason,
+      })),
+    });
+
+  /** One of those issues as it is kept and read. */
+  const guestIssue = (reason: string) => ({
+    type: 'missed',
+    step: 1,
+    stepKind: 'order',
+    reason,
+  });
 
   /**
    * The assistant grader's answer: it names a kind in `kind`, not in
@@ -1432,7 +1466,7 @@ describe('admin AI ordering eval grading API', () => {
       'assistant',
     ]);
     expect((await readConversation('c2')).grading).toMatchObject({
-      guestReason: '第 1 步沒有做。',
+      guestIssues: [guestIssue('第 1 步沒有做。')],
       score: 92,
       problems: [{ who: 'assistant', points: 8 }],
     });
@@ -1619,7 +1653,7 @@ describe('admin AI ordering eval grading API', () => {
     expect(prompts[2]).toEqual(prompts[1]);
     expect((await readConversation('c1')).grading).toMatchObject({
       guestValid: false,
-      guestReason: '第 1 步沒有做。',
+      guestIssues: [guestIssue('第 1 步沒有做。')],
       score: 92,
     });
   });
@@ -1686,6 +1720,31 @@ describe('admin AI ordering eval grading API', () => {
       answers: ['舊回覆'],
       at: at.toISOString(),
     });
+  });
+
+  it('still reads the one reason of a result stored before issues', async () => {
+    seed([
+      {
+        grading: {
+          latest: {
+            guestValid: false,
+            guestReason: '舊理由',
+            problems: [],
+            model: AI_ORDERING_EVAL_GRADING_MODEL,
+            standard: AI_ORDERING_EVAL_PROBLEM_TYPES,
+            gradedAt: at,
+          },
+        },
+      },
+    ]);
+
+    const { grading } = await readConversation('c1');
+
+    expect(grading).toMatchObject({
+      guestReason: '舊理由',
+      modelResult: { guestReason: '舊理由' },
+    });
+    expect(grading).not.toHaveProperty('guestIssues');
   });
 
   it('refuses a second start, and a restart does not leave it running', async () => {
