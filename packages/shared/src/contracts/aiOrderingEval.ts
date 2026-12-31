@@ -231,7 +231,8 @@ export const aiOrderingEvalProblemSchema = z
 
 /** The admin's result for one conversation: the whole problem list. */
 export const saveAiOrderingEvalGradeRequestSchema = z.object({
-  guestValid: z.boolean(),
+  /** Left out, the admin says nothing of the guest. */
+  guestValid: z.boolean().optional(),
   problems: z
     .array(aiOrderingEvalProblemSchema)
     .max(AI_ORDERING_EVAL_GRADE_LIMITS.problems),
@@ -384,6 +385,10 @@ export type AiOrderingEvalConversationGradingDto = {
   status: AiOrderingEvalGradeStatus;
   /** 0 to 100, computed when read. Present when `graded`. */
   score?: number;
+  /**
+   * False when the guest caused the final cart to differ from its goal; absent
+   * when nothing has said.
+   */
   guestValid?: boolean;
   /** The result shown is the admin's. */
   changed: boolean;
@@ -407,10 +412,11 @@ export type AiOrderingEvalGuestIssueDto = {
 };
 
 export type AiOrderingEvalModelGradeDto = {
-  guestValid: boolean;
+  /** Absent when the guest was not graded. */
+  guestValid?: boolean;
   /** Absent on results stored with `guestReason`. */
   guestIssues?: AiOrderingEvalGuestIssueDto[];
-  /** Results stored before issues: why the guest test is invalid. */
+  /** Results stored before issues: why `guestValid` is false. */
   guestReason?: string;
   score: number;
   problems: AiOrderingEvalProblemDto[];
@@ -457,9 +463,8 @@ export type AiOrderingEvalRunGradingDto = {
   total: number;
   done: number;
   failed: number;
-  /** Over graded conversations with a valid guest; null when there is none. */
+  /** Over every graded conversation; null when there is none. */
   averageScore: number | null;
-  invalidCount: number;
   /** Conversations whose result was changed by an admin. */
   changedCount: number;
   agreement?: {

@@ -36,7 +36,7 @@ const nullable = (schema: Record<string, unknown>) => ({
 
 export function guestResponseSchema(): Record<string, unknown> {
   return strictObject({
-    guestValid: { type: 'boolean' },
+    guestCausedMismatch: { type: 'boolean' },
     guestIssues: {
       type: 'array',
       items: strictObject({
@@ -92,7 +92,7 @@ const reasonSchema = z
   .transform(cut(AI_ORDERING_EVAL_GRADE_LIMITS.reasonLength));
 
 const guestAnswerSchema = z.object({
-  guestValid: z.boolean(),
+  guestCausedMismatch: z.boolean(),
   guestIssues: z
     .array(
       z.object({
@@ -153,7 +153,8 @@ export function parseGuestResponse(
   const answer = guestAnswerSchema.parse(readJson(text));
 
   return {
-    guestValid: answer.guestValid,
+    // Stored the other way round, as earlier results hold it.
+    guestValid: !answer.guestCausedMismatch,
     guestIssues: answer.guestIssues.map((issue) => toGuestIssue(issue, goal)),
   };
 }

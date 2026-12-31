@@ -785,6 +785,7 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: integer
  *         guestValid:
  *           type: boolean
+ *           description: False when the guest caused the final cart to differ from its goal. The admin's word, else the model's; absent when neither has said.
  *         guestIssues:
  *           type: array
  *           description: One conversation's read only. What the grading model found the guest did badly, whether valid or not; `modelResult` carries the same field. Absent on an admin's result and on results stored with `guestReason`.
@@ -792,7 +793,7 @@ router.use(requireAuth, requireSuperAdmin());
  *             $ref: '#/components/schemas/AiOrderingEvalGuestIssue'
  *         guestReason:
  *           type: string
- *           description: One conversation's read only. On results stored before `guestIssues`, why the guest test was invalid; `modelResult` carries the same field.
+ *           description: One conversation's read only. On results stored before `guestIssues`, why `guestValid` is false; `modelResult` carries the same field.
  *         changed:
  *           type: boolean
  *           description: The result shown is the admin's.
@@ -809,6 +810,7 @@ router.use(requireAuth, requireSuperAdmin());
  *           properties:
  *             guestValid:
  *               type: boolean
+ *               description: Absent when the guest was not graded.
  *             guestIssues:
  *               type: array
  *               items:
@@ -833,7 +835,7 @@ router.use(requireAuth, requireSuperAdmin());
  *               type: boolean
  *     AiOrderingEvalRunGrading:
  *       type: object
- *       required: [status, total, done, failed, averageScore, invalidCount, changedCount, notComparable]
+ *       required: [status, total, done, failed, averageScore, changedCount, notComparable]
  *       properties:
  *         status:
  *           type: string
@@ -847,9 +849,7 @@ router.use(requireAuth, requireSuperAdmin());
  *         averageScore:
  *           type: number
  *           nullable: true
- *           description: Over graded conversations with a valid guest.
- *         invalidCount:
- *           type: integer
+ *           description: Over every graded conversation, whatever is said of its guest.
  *         changedCount:
  *           type: integer
  *         agreement:
@@ -1548,10 +1548,11 @@ router.post<AiOrderingEvalRunParams, StartAiOrderingEvalGradingSuccessResponse>(
  *         application/json:
  *           schema:
  *             type: object
- *             required: [guestValid, problems]
+ *             required: [problems]
  *             properties:
  *               guestValid:
  *                 type: boolean
+ *                 description: False when the guest caused the final cart to differ from its goal. Left out, the admin says nothing of it.
  *               problems:
  *                 type: array
  *                 maxItems: 100

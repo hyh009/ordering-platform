@@ -875,18 +875,21 @@ Evaluation and replay:
   run, which makes the executing tool unreachable
 - `apps/api/src/scripts/aiOrderingReplayCli.ts` — `pnpm --filter api replay`
 - `evaluation/conversationGrading/` — a model grades each eval conversation in
-  two calls: one asks whether the guest played its goal, and a second, whatever
-  the first found, lists the assistant's problems without being told the goal.
-  The first also lists the guest's shortcomings, valid or not: valid is about
-  the final cart not being wrong through the guest, so a one-off task skipped or
-  done another way is listed but stays valid. Each issue is `missed` or `poor`,
+  two calls: one lists the guest's shortcomings and says whether the guest
+  caused the final cart to differ from its goal, and a second, whatever came of
+  the first, lists the assistant's problems without being told the goal. The
+  guest result never touches the assistant's score: every graded conversation
+  is in the run's average. It is stored as `guestValid` (false when the guest
+  caused the mismatch), and the cart match rate counts such a mismatch apart,
+  outside the percentage. Each issue is `missed` or `poor`,
   with its goal step; code (`guestIssue.ts`) adds the step's kind and a one-off
   task's rule name, so issues can be counted across runs without the goals. A
   goal records that name on the step; for a goal stored earlier it is read from
   a built-in task's words or the goal's first rule, and left out when neither
   tells. Results stored earlier keep their one `guestReason` text.
-  The guest result is kept when the second call fails, and reused while the
-  model, instructions and input are the same. Code alone does the points. The model is
+  When one call fails, the other's result is kept and reused while the model,
+  instructions and input are the same; a guest that could not be graded leaves
+  the conversation graded, with no `guestValid`. Code alone does the points. The model is
   one constant (`model.ts`), the problem types and points are data
   (`problemTypes.ts`), and scores are computed when read, so changing points
   needs no model call. The answer is asked for with a `strict` JSON schema

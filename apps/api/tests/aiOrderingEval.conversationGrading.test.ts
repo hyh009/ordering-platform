@@ -130,6 +130,19 @@ describe('gradesAgree', () => {
   });
 });
 
+describe('gradesAgree on a guest not graded', () => {
+  const result = (guestValid?: boolean) => ({
+    problems: [],
+    ...(guestValid === undefined ? {} : { guestValid }),
+  });
+
+  it('compares the guest only where both say', () => {
+    expect(gradesAgree(result(), result(false), TYPES)).toBe(true);
+    expect(gradesAgree(result(true), result(), TYPES)).toBe(true);
+    expect(gradesAgree(result(true), result(false), TYPES)).toBe(false);
+  });
+});
+
 describe('preprocessGradingAnswer', () => {
   it.each([
     ['a code fence', '```json\n{"a": 1}\n```'],
@@ -205,7 +218,7 @@ describe('the response schemas', () => {
 
   it('asks each grader only for its own fields', () => {
     expect(guestResponseSchema()).toMatchObject({
-      required: ['guestValid', 'guestIssues'],
+      required: ['guestCausedMismatch', 'guestIssues'],
       additionalProperties: false,
     });
     expect(assistantResponseSchema(TYPES, [])).toMatchObject({
@@ -243,7 +256,10 @@ describe('parseGuestResponse', () => {
     guestValid = false,
   ) =>
     parseGuestResponse(
-      JSON.stringify({ guestValid, guestIssues: issues }),
+      JSON.stringify({
+        guestCausedMismatch: !guestValid,
+        guestIssues: issues,
+      }),
       graded,
     );
 
@@ -326,8 +342,8 @@ describe('parseGuestResponse', () => {
   it.each([
     'sorry',
     '{"guestIssues": []}',
-    '{"guestValid": true}',
-    '{"guestValid": true, "guestIssues": [{"type": "x", "step": null, "reason": "a"}]}',
+    '{"guestCausedMismatch": false}',
+    '{"guestCausedMismatch": false, "guestIssues": [{"type": "x", "step": null, "reason": "a"}]}',
   ])('refuses %s', (text) => {
     expect(() => parseGuestResponse(text, taskGoal())).toThrow();
   });
@@ -488,7 +504,7 @@ describe('the grading prompt', () => {
       AI_ORDERING_MENU_FIXTURE,
     );
 
-    expect(instructions).toContain('並列出顧客做得不好的地方，不評斷助理。');
+    expect(instructions).toContain('是不是顧客造成的，不評斷助理。');
     expect(instructions).not.toContain('## 菜單');
     expect(instructions).not.toContain('## 評分標準');
     expect(instructions).not.toContain('算誤導性言論');

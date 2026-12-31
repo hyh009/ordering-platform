@@ -1,6 +1,6 @@
 /**
- * What the two graders are sent: one asks whether the guest played its goal,
- * the other lists the assistant's problems. A grader's first message is the
+ * What the two graders are sent: one asks what the guest did badly, the other
+ * lists the assistant's problems. A grader's first message is the
  * same for a whole run, so a provider can cache it; the second holds one
  * conversation. Points are in neither.
  */
@@ -25,16 +25,13 @@ import type {
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
 const GUEST_ROLE = `你要檢查一段點餐對話。「顧客」是一個 AI 依照指定的目標扮演的，用來測試 AI 點餐助理（「助理」）。
-你判斷顧客有沒有照目標扮演，並列出顧客做得不好的地方，不評斷助理。
+你要列出顧客做得不好的地方，並判斷最後的購物車跟目標不一樣是不是顧客造成的，不評斷助理。
 
-- 有效：最後的購物車跟「目標完成時的購物車」一致，或不一致的地方不是顧客造成的。
-  一次性任務沒做、或做法跟目標不同，仍然算有效。
-- 無效：顧客漏點、點錯或多點，讓最後的購物車跟目標不一樣。
-
-顧客做了該做的事，但因為助理出錯而沒成功，仍然算有效。`;
+如果是顧客漏點、點錯或多點，讓最後的購物車跟「目標完成時的購物車」不一樣，就是顧客造成的。
+如果購物車不一樣是因為助理出錯，就不是顧客造成的。`;
 
 const GUEST_ANSWER_FORMAT = `回覆一個 JSON 物件：
-- guestValid：有效填 true，無效填 false。
+- guestCausedMismatch：購物車不一樣而且是顧客造成的填 true，其他情況填 false。
 - guestIssues：不論有效或無效，列出顧客每一個問題，沒有就填空陣列。每一項：
   - type：
     - "missed"：沒照目標。目標裡的步驟沒做、做法不同，或做了目標以外的事。

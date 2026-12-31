@@ -86,8 +86,8 @@ export function assistantScore(
 }
 
 /**
- * The same guest validity and the same counted problems by type, who and
- * level. Turns, reasons and subjects may differ.
+ * The same counted problems by type, who and level, and the same word on the
+ * guest where both have one. Turns, reasons and subjects may differ.
  */
 export function gradesAgree(
   first: AiOrderingEvalGradeResult,
@@ -101,7 +101,10 @@ export function gradesAgree(
         .sort(),
     );
 
-  return (
-    first.guestValid === second.guestValid && shape(first) === shape(second)
-  );
+  const guestDiffers =
+    first.guestValid !== undefined &&
+    second.guestValid !== undefined &&
+    first.guestValid !== second.guestValid;
+
+  return !guestDiffers && shape(first) === shape(second);
 }

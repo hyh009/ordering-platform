@@ -128,13 +128,15 @@ export function fromEvalProblemForm(
 
 /**
  * The result in use as a request: every save sends the whole result. Without
- * one — grading failed — an empty list and a valid guest.
+ * one — grading failed — an empty list and no word on the guest.
  */
 export function toEvalGradeRequest(
   grading: EvalGradingDetail,
 ): SaveAiOrderingEvalGradeRequest {
   return {
-    guestValid: grading.guestValid ?? true,
+    ...(grading.guestValid === undefined
+      ? {}
+      : { guestValid: grading.guestValid }),
     problems: (grading.problems ?? []).map(
       ({ points: _points, ...problem }) => {
         void _points;
