@@ -276,6 +276,7 @@ export const aiOrderingEvalConversationStatuses = [
 
 export const aiOrderingEvalStopReasons = [
   'done',
+  'gave_up',
   'budget_exceeded',
   'stalled',
   'sim_format_error',
@@ -290,7 +291,7 @@ export const aiOrderingEvalStopReasons = [
 /**
  * Whether a conversation's final cart matched what its goal expected. The carts
  * are compared for a finished conversation whose goal says what to expect and
- * which stopped by `done`, `stalled` or `budget_exceeded`; any other is
+ * which stopped by `done`, `gave_up`, `stalled` or `budget_exceeded`; any other is
  * `ungraded`.
  */
 export const aiOrderingEvalCartGrades = ['pass', 'fail', 'ungraded'] as const;
@@ -597,6 +598,8 @@ export type AiOrderingEvalTurnEventDto =
          * from before the submit marker lack it.
          */
         submits?: boolean;
+        /** True when the guest gave up. */
+        givesUp?: boolean;
         /** The card markers the reply held, by the names the guest wrote. */
         card?: {
           decisions: ('accept' | 'reject')[];

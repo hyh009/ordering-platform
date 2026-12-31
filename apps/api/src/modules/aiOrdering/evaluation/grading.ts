@@ -26,6 +26,7 @@ import type {
 /** The stops after which the cart shows what the conversation came to. */
 const COMPARED_STOP_REASONS: ReadonlySet<SimulatorStopReason> = new Set([
   'done',
+  'gave_up',
   'stalled',
   'budget_exceeded',
 ]);
@@ -49,8 +50,8 @@ export function isAiOrderingEvalGradeable(conversation: {
 
 /**
  * Compares the carts of a `finished` conversation whose goal says what to
- * expect and which stopped by `done`, `stalled` or `budget_exceeded`. Any other
- * one is ungraded, as nothing was really tested.
+ * expect and which stopped by `done`, `gave_up`, `stalled` or
+ * `budget_exceeded`. Any other one is ungraded, as nothing was really tested.
  */
 export function gradeFinalCart(input: {
   status: AiOrderingEvalConversationStatus;

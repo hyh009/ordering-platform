@@ -203,7 +203,7 @@ describe('gradeFinalCart', () => {
     },
   );
 
-  it.each(['stalled', 'budget_exceeded'] as const)(
+  it.each(['gave_up', 'stalled', 'budget_exceeded'] as const)(
     'fails a differing cart stopped by %s',
     (reason) => {
       expect(grade([step('order', [rice(1)])], [], 'finished', reason)).toBe(

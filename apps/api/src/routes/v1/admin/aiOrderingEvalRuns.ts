@@ -263,7 +263,7 @@ router.use(requireAuth, requireSuperAdmin());
  *           $ref: '#/components/schemas/AiOrderingEvalStatus'
  *         stopReason:
  *           type: string
- *           enum: [done, budget_exceeded, stalled, sim_format_error, simulator_error, assistant_error, timeout, cancelled, error]
+ *           enum: [done, gave_up, budget_exceeded, stalled, sim_format_error, simulator_error, assistant_error, timeout, cancelled, error]
  *         stopDetail:
  *           type: string
  *         assistantRuns:
@@ -318,6 +318,9 @@ router.use(requireAuth, requireSuperAdmin());
  *                 submits:
  *                   type: boolean
  *                   description: When `leaves`, true if it ended by submitting the order. Older records lack it.
+ *                 givesUp:
+ *                   type: boolean
+ *                   description: True when the guest gave up.
  *                 card:
  *                   type: object
  *                   description: The card markers the reply held, by name.

@@ -109,6 +109,7 @@ const ZH_TW: BriefText = {
     '4. 商品清單：打字說你要哪個，或繼續問。',
     '5. 要買的都在購物車裡了：只回 [SUBMIT]，送出訂單並結束對話。',
     '6. 沒有要買東西：只回 [END]，結束對話。',
+    '7. 同一件事你已經要求至少 3 次，助理給的卡片內容還是不對，或一直沒有照你說的處理：只回 [GIVEUP]，放棄並結束對話。',
   ],
   formatTitle: '怎麼回覆：',
   format: ['- 當作你在跟店員對話，一次說一則你現在要說的話。'],
@@ -180,6 +181,7 @@ const EN: BriefText = {
     '4. Product list: type which one you want, or keep asking.',
     '5. Everything you want to buy is in your cart: reply with just [SUBMIT] to submit the order and end the conversation.',
     '6. Nothing to buy: reply with just [END] to end the conversation.',
+    "7. You have asked for the same thing at least 3 times and the assistant's card is still wrong, or it still has not handled what you said: reply with just [GIVEUP] to give up and end the conversation.",
   ],
   formatTitle: 'How to reply:',
   format: [

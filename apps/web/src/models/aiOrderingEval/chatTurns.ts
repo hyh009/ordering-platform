@@ -28,6 +28,7 @@ export type EvalChatItem =
   /** The guest answered a card, and the run stopped before it took effect. */
   | { kind: 'decision_incomplete'; decision: Decision['decision'] }
   | { kind: 'leave' }
+  | { kind: 'give_up' }
   | { kind: 'submit' }
   /** Written beside an ending marker, so never sent to the assistant. */
   | { kind: 'unsent'; text: string }
@@ -181,7 +182,9 @@ export function toEvalChatTurns(
     }
 
     if (reply?.leaves) {
-      items.push({ kind: reply.submits ? 'submit' : 'leave' });
+      const ending = reply.submits ? 'submit' : 'leave';
+
+      items.push({ kind: reply.givesUp ? 'give_up' : ending });
     }
 
     const invalid = invalidOutputs.filter(
