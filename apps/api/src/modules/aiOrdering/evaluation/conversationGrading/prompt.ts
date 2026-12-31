@@ -32,7 +32,7 @@ const GUEST_ROLE = `你要檢查一段點餐對話。「顧客」是一個 AI �
 
 const GUEST_ANSWER_FORMAT = `回覆一個 JSON 物件：
 - guestCausedMismatch：購物車不一樣而且是顧客造成的填 true，其他情況填 false。
-- guestIssues：不論有效或無效，列出顧客每一個問題，沒有就填空陣列。每一項：
+- guestIssues：不管購物車對不對，都列出顧客每一個問題，沒有就填空陣列。每一項：
   - type：
     - "missed"：沒照目標。目標裡的步驟沒做、做法不同，或做了目標以外的事。
     - "poor"：處理不好。例如說的話前後矛盾、重複要求已經完成的事、
@@ -411,7 +411,7 @@ const STALLED_LINE = '對話因購物車多回合沒有變化而停止。';
 /** Why code, not the guest, ended a conversation; none for one that was `done`. */
 const GUEST_STOP_LINES: StopLines = {
   budget_exceeded:
-    '對話超過回合上限，在這裡被停止。請只依上面已經發生的內容評分；因為被停止而還沒做的事，不算任何一方的問題，也不影響顧客是否照目標扮演的判斷。',
+    '對話超過回合上限，在這裡被停止。請只依上面已經發生的內容評分；因為被停止而還沒做的事，不算任何一方的問題，也不算顧客造成的。',
   stalled: STALLED_LINE,
 };
 
