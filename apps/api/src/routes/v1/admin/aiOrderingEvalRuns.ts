@@ -58,6 +58,9 @@ router.use(requireAuth, requireSuperAdmin());
  *         versionId:
  *           type: string
  *           description: The prompt version the assistant ran.
+ *         guestVersion:
+ *           type: string
+ *           description: The simulated guest's version. Absent on runs stored before it had one.
  *         models:
  *           type: object
  *           required: [assistant, simulator]
@@ -828,6 +831,9 @@ router.use(requireAuth, requireSuperAdmin());
  *                 $ref: '#/components/schemas/AiOrderingEvalScoredProblem'
  *             model:
  *               $ref: '#/components/schemas/AiOrderingEvalModelChoice'
+ *             graderVersion:
+ *               type: string
+ *               description: Absent on results stored before graders had a version.
  *             gradedAt:
  *               type: string
  *               format: date-time
@@ -838,7 +844,7 @@ router.use(requireAuth, requireSuperAdmin());
  *               type: boolean
  *     AiOrderingEvalRunGrading:
  *       type: object
- *       required: [status, total, done, failed, averageScore, changedCount, notComparable]
+ *       required: [status, total, done, failed, averageScore, changedCount, notComparable, graderVersions]
  *       properties:
  *         status:
  *           type: string
@@ -875,6 +881,13 @@ router.use(requireAuth, requireSuperAdmin());
  *                   type: integer
  *         notComparable:
  *           type: boolean
+ *           description: Some model result was made by another grader version, model or standard than today's, or has no grader version.
+ *         graderVersions:
+ *           type: array
+ *           description: The grader versions of the model's latest results, each once; null for results stored without one.
+ *           items:
+ *             type: string
+ *             nullable: true
  *         model:
  *           $ref: '#/components/schemas/AiOrderingEvalModelChoice'
  *         usage:

@@ -887,12 +887,16 @@ Evaluation and replay:
   goal records that name on the step; for a goal stored earlier it is read from
   a built-in task's words or the goal's first rule, and left out when neither
   tells. Results stored earlier keep their one `guestReason` text.
-  When one call fails, the other's result is kept and reused while the model,
-  instructions and input are the same; a guest that could not be graded leaves
+  When one call fails, the other's result is kept and reused while the grader version,
+  model, instructions and input are the same; a guest that could not be graded leaves
   the conversation graded, with no `guestValid`. Code alone does the points. The model is
   one constant (`model.ts`), the problem types and points are data
   (`problemTypes.ts`), and scores are computed when read, so changing points
-  needs no model call. The answer is asked for with a `strict` JSON schema
+  needs no model call. Each run
+  records the guest version and each grading result the grader version
+  (`evaluation/versions.ts`); a result from another grader version counts as
+  not comparable. A test pins the prompt texts to their version, so bump it when
+  a text changes, and by hand when only the logic does. The answer is asked for with a `strict` JSON schema
   (`response.ts`), cleaned before parsing by the steps in `preprocess.ts` (add
   new fixes there), and asked for once more when it cannot be read; every call
   counts in the usage

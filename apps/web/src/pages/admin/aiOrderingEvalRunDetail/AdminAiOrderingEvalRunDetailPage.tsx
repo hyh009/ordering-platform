@@ -14,6 +14,7 @@ import {
   EVAL_PICK_MODE_LABELS,
   EVAL_STOP_REASON_LABELS,
   formatEvalCost,
+  formatEvalGraderVersions,
 } from '@/models/aiOrderingEval';
 import { getLocalizedText, languageToLocale } from '@/models/metadata';
 import { Breadcrumb } from '@/shared/components/Breadcrumb';
@@ -56,6 +57,11 @@ export function AdminAiOrderingEvalRunDetailPage() {
     ? getLocalizedText(run.storeName, languageToLocale(language))
     : run.storeId;
 
+  const notRecorded = tDefault(
+    'admin.aiOrderingEval.versionNotRecorded',
+    'Not recorded',
+  );
+
   const facts = [
     {
       label: tDefault('admin.aiOrderingEval.assistantModel', 'Assistant model'),
@@ -82,6 +88,14 @@ export function AdminAiOrderingEvalRunDetailPage() {
     {
       label: tDefault('admin.aiOrderingEval.promptVersion', 'Prompt version'),
       value: run.versionId,
+    },
+    {
+      label: tDefault('admin.aiOrderingEval.guestVersion', 'Guest version'),
+      value: run.guestVersion ?? notRecorded,
+    },
+    {
+      label: tDefault('admin.aiOrderingEval.graderVersion', 'Grader version'),
+      value: formatEvalGraderVersions(run.grading.graderVersions, notRecorded),
     },
     {
       label: tDefault('admin.aiOrderingEval.createdAt', 'Created'),

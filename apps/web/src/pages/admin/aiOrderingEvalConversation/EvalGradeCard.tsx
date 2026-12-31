@@ -211,11 +211,25 @@ export function EvalGradeCard({
               },
             )}
           </p>
+          <p>
+            {tDefault(
+              'admin.aiOrderingEval.grading.graderVersion',
+              'Grader version {{version}}',
+              {
+                version:
+                  modelResult.graderVersion ??
+                  tDefault(
+                    'admin.aiOrderingEval.versionNotRecorded',
+                    'Not recorded',
+                  ),
+              },
+            )}
+          </p>
           {modelResult.comparable ? null : (
             <Badge variant="destructive">
               {tDefault(
                 'admin.aiOrderingEval.grading.notComparable',
-                'Not comparable: graded with another model or standard',
+                'Not comparable: graded with another grader version, model or standard',
               )}
             </Badge>
           )}

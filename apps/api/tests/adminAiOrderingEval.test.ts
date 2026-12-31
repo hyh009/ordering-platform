@@ -560,9 +560,11 @@ describe('admin AI ordering eval API', () => {
       goalCount: 1,
       turnBudget: 6,
       pickMode: 'alternate',
+      guestVersion: 'guest-v1',
       createdByUserId: 'user-super-admin',
       counts: { pending: 1, finished: 0 },
     });
+    expect(mocks.runs()[0]?.guestVersion).toBe('guest-v1');
 
     await waitForRun(run.id, 'finished');
 
@@ -1444,6 +1446,7 @@ describe('admin AI ordering eval grading API', () => {
       averageScore: 86,
       changedCount: 0,
       notComparable: false,
+      graderVersions: ['grader-v1'],
       model: { provider: 'bedrock-mantle', model: 'openai.gpt-oss-120b' },
       usage: { calls: 8, inputTokens: 8000, outputTokens: 800 },
     });
@@ -1467,6 +1470,7 @@ describe('admin AI ordering eval grading API', () => {
     expect(first.grading.modelResult).toMatchObject({
       score: 80,
       comparable: true,
+      graderVersion: 'grader-v1',
       usage: { calls: 2, inputTokens: 2000, outputTokens: 200 },
     });
     expect(first.grading.problems.map((p: { who: string }) => p.who)).toEqual([
@@ -1830,6 +1834,58 @@ describe('admin AI ordering eval grading API', () => {
       answers: ['舊回覆'],
       at: at.toISOString(),
     });
+  });
+
+  it.each([
+    ['another grader version', 'grader-v0'],
+    ['no grader version', undefined],
+  ])('does not compare a result with %s', async (_name, graderVersion) => {
+    seed([
+      {
+        grading: {
+          latest: {
+            guestValid: true,
+            problems: [],
+            model: AI_ORDERING_EVAL_GRADING_MODEL,
+            standard: AI_ORDERING_EVAL_PROBLEM_TYPES,
+            splitGraders: true,
+            ...(graderVersion ? { graderVersion } : {}),
+            gradedAt: at,
+          },
+        },
+      },
+    ]);
+
+    const { grading } = await readConversation('c1');
+    const run = await readRun();
+
+    expect(grading.modelResult.comparable).toBe(false);
+    expect(grading.modelResult.graderVersion).toBe(graderVersion);
+    expect(run.grading.notComparable).toBe(true);
+    expect(run.grading.graderVersions).toEqual([graderVersion ?? null]);
+    // A run stored before the guest had a version reads without one.
+    expect(run).not.toHaveProperty('guestVersion');
+  });
+
+  it('asks again for a result kept from another grader version', async () => {
+    seed([{}]);
+    const prompts = scriptedGrader([
+      new Error('no quota'),
+      graded(),
+      guest(),
+      graded(),
+    ]);
+    await grade();
+    const kept = mocks.conversations()[0]!.gradingKeptAssistant!;
+    expect(kept.graderVersion).toBe('grader-v1');
+    delete kept.graderVersion;
+
+    await grade();
+
+    expect(prompts).toHaveLength(4);
+    expect(mocks.conversations()[0]?.grading?.latest?.graderVersion).toBe(
+      'grader-v1',
+    );
   });
 
   it('still reads the one reason of a result stored before issues', async () => {

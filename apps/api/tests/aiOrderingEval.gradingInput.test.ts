@@ -11,6 +11,7 @@ import { AI_ORDERING_EVAL_GRADING_MODEL } from '../src/modules/aiOrdering/evalua
 import { AI_ORDERING_EVAL_PROBLEM_TYPES as TYPES } from '../src/modules/aiOrdering/evaluation/conversationGrading/problemTypes.js';
 import { buildGuestGradingInput } from '../src/modules/aiOrdering/evaluation/conversationGrading/prompt.js';
 import { AI_ORDERING_MENU_FIXTURE } from '../src/modules/aiOrdering/evaluation/fixture.js';
+import { AI_ORDERING_EVAL_GRADER_VERSION } from '../src/modules/aiOrdering/evaluation/versions.js';
 
 import type { AiOrderingEvalModelGrade } from '../src/models/aiOrderingEval/model.js';
 import type {
@@ -256,6 +257,7 @@ describe('comparable results', () => {
             model: AI_ORDERING_EVAL_GRADING_MODEL,
             standard: TYPES,
             splitGraders: true,
+            graderVersion: AI_ORDERING_EVAL_GRADER_VERSION,
             gradedAt: new Date(),
             ...overrides,
           },

@@ -18,6 +18,7 @@ function deserializeRunSummary(dto: EvalRunSummary): EvalRunSummary {
     storeName: dto.storeName,
     status: dto.status,
     versionId: dto.versionId,
+    guestVersion: dto.guestVersion,
     models: dto.models,
     turnBudget: dto.turnBudget,
     pickMode: dto.pickMode,

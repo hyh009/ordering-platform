@@ -45,3 +45,4 @@ export type {
 } from './traceView';
 export type * from './types';
 export { formatEvalCost, formatEvalTokens } from './usage';
+export { formatEvalGraderVersions } from './version';

@@ -71,6 +71,8 @@ export type AiOrderingEvalModelGrade = AiOrderingEvalGradeResult & {
   calls?: number;
   /** Made by separate guest and assistant graders. Absent on earlier results. */
   splitGraders?: true;
+  /** Absent on results stored before graders had a version. */
+  graderVersion?: string;
   gradedAt: Date;
 };
 
@@ -89,12 +91,13 @@ export type AiOrderingEvalGraderTranscript = {
 /**
  * The guest result of a grading whose assistant grader did not succeed, kept so
  * the next attempt does not ask again. Reused only while the model, the
- * instructions and the input are the same.
+ * grader version, the instructions and the input are the same.
  */
 export type AiOrderingEvalKeptGuest = AiOrderingEvalGraderTranscript & {
   guestValid: boolean;
   guestIssues?: AiOrderingEvalGuestIssue[];
   model: AiOrderingEvalModelChoice;
+  graderVersion?: string;
   usage?: AiOrderingTokenUsage;
   calls: number;
 };
@@ -106,6 +109,7 @@ export type AiOrderingEvalKeptGuest = AiOrderingEvalGraderTranscript & {
 export type AiOrderingEvalKeptAssistant = AiOrderingEvalGraderTranscript & {
   problems: AiOrderingEvalProblem[];
   model: AiOrderingEvalModelChoice;
+  graderVersion?: string;
   calls: number;
   usage?: AiOrderingTokenUsage;
 };
@@ -161,6 +165,8 @@ export type AiOrderingEvalRunEntity = {
   storeId: string;
   status: AiOrderingEvalRunStatus;
   versionId: string;
+  /** The simulated guest's. Absent on runs stored before it had one. */
+  guestVersion?: string;
   models: {
     assistant: AiOrderingEvalModelChoice;
     simulator: AiOrderingEvalModelChoice;
