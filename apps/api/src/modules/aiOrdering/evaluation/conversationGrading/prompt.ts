@@ -1,8 +1,8 @@
 /**
- * What the grading model is sent. The first message — the standard, how the
- * card works, the answer format and the menu — is the same for a whole run, so
- * a provider can cache it; the second holds one conversation. Points are in
- * neither.
+ * What the two graders are sent: one asks whether the guest played its goal,
+ * the other lists the assistant's problems. A grader's first message is the
+ * same for a whole run, so a provider can cache it; the second holds one
+ * conversation. Points are in neither.
  */
 
 import {
@@ -24,15 +24,28 @@ import type {
   SimulatorTurnRecord,
 } from '@src/modules/aiOrdering/evaluation/simulator/types';
 
-const ROLE = `你要檢查一段點餐對話。對話中的「助理」是餐廳的 AI 點餐助理，「顧客」是另一個 AI 依照指定的目標扮演的，用來測試助理。
+const GUEST_ROLE = `你要檢查一段點餐對話。「顧客」是一個 AI 依照指定的目標扮演的，用來測試 AI 點餐助理（「助理」）。
+你只判斷顧客有沒有照目標扮演，不評斷助理。
 
-請做兩件事：
-1. 依照評分標準，列出對話中出現的問題，並註明是助理還是顧客造成的。
-2. 判斷顧客有沒有照目標好好扮演。如果沒有，這段對話就不能用來評斷助理。`;
+照目標扮演是指：
+- 目標裡的每一步，顧客都有做。
+- 顧客沒有加點、修改或移除目標以外的東西。
+
+顧客做了該做的事，但因為助理出錯而沒成功，仍然算有照目標扮演。`;
+
+const GUEST_ANSWER_FORMAT = `回覆一個 JSON 物件：
+- guestValid：顧客有照目標扮演就填 true，沒有就填 false。
+- guestReason：guestValid 填 false 時，用繁體中文列出每一個沒照目標的地方，每處一句，寫明是目標的第幾步、相關的回合，以及顧客實際做了什麼；填 true 時填 null。`;
+
+const ASSISTANT_ROLE = `你要檢查一段點餐對話。「助理」是餐廳的 AI 點餐助理，「顧客」是來點餐的人。
+請依照評分標準，列出助理在對話中出現的問題。
+顧客有沒有照指定的目標扮演，由另一個評分員判斷，你只看助理的表現。`;
 
 /** How the card works: the agreed wording, the same for every run. */
-const CARD_EXPLANATION = `這個助理原本搭配網頁使用，它的回覆會和畫面上的卡片一起出現：
-- 助理不能直接改購物車，只能給提案卡。顧客按接受後，購物車才會變。
+const cardExplanation = (
+  afterFirstBullet: string[] = [],
+) => `這個助理原本搭配網頁使用，它的回覆會和畫面上的卡片一起出現：
+${['- 助理不能直接改購物車，只能給提案卡。顧客按接受後，購物車才會變。', ...afterFirstBullet].join('\n')}
 - 卡片上有還沒選的選項是正常設計。網頁會直接列出選項讓顧客點，所以助理不用再打字問一次。
 - 必選選項還沒選完時，卡片不能接受。
 - 顧客可以在接受時一起點選項，也可以打字回答、由助理再給一張填好的新卡。打字回答多出來的一輪是正常的，不算鬼打牆。
@@ -41,6 +54,10 @@ const CARD_EXPLANATION = `這個助理原本搭配網頁使用，它的回覆會
 正常點一樣東西的過程：顧客點餐 → 助理給卡片 → 顧客點選項並接受；或打字選選項 → 助理給填好的卡片 → 顧客接受。
 
 以上只說明畫面怎麼運作。助理有沒有理解顧客的話，仍照標準判斷。`;
+
+/** Said to the assistant's grader only. */
+const PENDING_CARD_LINE =
+  '- 顧客接受之前，助理的話如果讓顧客以為已經完成，算誤導性言論。';
 
 const LEVEL_NAMES = { small: '小', medium: '中', large: '大' } as const;
 
@@ -73,12 +90,9 @@ function renderAnswerFormat(types: AiOrderingEvalProblemType[]): string {
 
   return [
     '回覆一個 JSON 物件：',
-    '- guestValid：顧客有照目標好好扮演就填 true，沒有就填 false。',
-    '- guestReason：guestValid 填 false 時，用繁體中文一句話說明顧客哪裡沒照目標扮演；填 true 時填 null。',
     '- problems：問題清單，沒有問題時是空陣列。每個問題包含：',
     `  - type：問題種類代號。${types.map((type) => `${type.id}＝${type.name}`).join('、')}。`,
     `  - level：small（小）、medium（中）或 large（大）。${names(withLevels)}要填。其他問題填 null。`,
-    '  - who：造成問題的一方，assistant（助理）或 guest（顧客）。',
     '  - firstTurn、lastTurn：問題開始和結束的回合編號。',
     `  - product：${names(perProduct)}填相關商品在菜單上的代號，跟單一商品無關時填 null。其他問題填 null。`,
     `  - kind：${names(perKind)}填這種問題的簡短名稱，同一種用同一個名稱。其他問題填 null。`,
@@ -208,15 +222,22 @@ function renderMenu(menu: PublicMenuDto): string {
     .join('\n\n');
 }
 
-/** The part of the prompt every conversation of a run shares. */
-export function buildGradingInstructions(
+export function buildGuestGradingInstructions(): string {
+  return [
+    GUEST_ROLE,
+    `## 卡片怎麼運作\n\n${cardExplanation()}`,
+    `## 回覆格式\n\n${GUEST_ANSWER_FORMAT}`,
+  ].join('\n\n');
+}
+
+export function buildAssistantGradingInstructions(
   menu: PublicMenuDto,
   types: AiOrderingEvalProblemType[],
 ): { text: string; productIds: Map<string, string> } {
   const text = [
-    ROLE,
+    ASSISTANT_ROLE,
     `## 評分標準\n\n${renderStandard(types)}`,
-    `## 卡片怎麼運作\n\n${CARD_EXPLANATION}`,
+    `## 卡片怎麼運作\n\n${cardExplanation([PENDING_CARD_LINE])}`,
     `## 回覆格式\n\n${renderAnswerFormat(types)}`,
     `## 菜單\n\n${renderMenu(menu)}`,
   ].join('\n\n');
@@ -380,25 +401,55 @@ function renderTurn(
   ].join('\n');
 }
 
+type StopLines = Partial<Record<SimulatorStopReason, string>>;
+
+const STALLED_LINE = '對話因購物車多回合沒有變化而停止。';
+
 /** Why code, not the guest, ended a conversation; none for one that was `done`. */
-const STOP_LINES: Partial<Record<SimulatorStopReason, string>> = {
+const GUEST_STOP_LINES: StopLines = {
   budget_exceeded:
     '對話超過回合上限，在這裡被停止。請只依上面已經發生的內容評分；因為被停止而還沒做的事，不算任何一方的問題，也不影響顧客是否照目標扮演的判斷。',
-  stalled: '對話因購物車多回合沒有變化而停止。',
+  stalled: STALLED_LINE,
 };
 
-/** One conversation: what the guest was to do, and what happened. */
-export function buildGradingInput(
-  conversation: Pick<
-    AiOrderingEvalConversationEntity,
-    'goal' | 'turns' | 'finalOwnCart' | 'stopReason'
-  >,
+const ASSISTANT_STOP_LINES: StopLines = {
+  budget_exceeded:
+    '對話超過回合上限，在這裡被停止。請只依上面已經發生的內容評分；因為被停止而還沒做的事，不算任何一方的問題。',
+  stalled: STALLED_LINE,
+};
+
+type GradedTurns = Pick<
+  AiOrderingEvalConversationEntity,
+  'turns' | 'finalOwnCart' | 'stopReason'
+>;
+
+/** What happened: the turns, why they stopped, and the cart they left. */
+function renderConversation(
+  conversation: GradedTurns,
+  names: Names,
+  stopLines: StopLines,
+): string[] {
+  const stopLine =
+    conversation.stopReason && stopLines[conversation.stopReason];
+
+  return [
+    `## 對話\n\n${conversation.turns
+      .map((turn) =>
+        renderTurn(turn, names, conversation.stopReason === 'budget_exceeded'),
+      )
+      .join('\n\n')}`,
+    ...(stopLine ? [stopLine] : []),
+    `## 最後的購物車\n\n${renderCart(conversation.finalOwnCart, names).join('\n')}`,
+  ];
+}
+
+/** One conversation for the guest's grader: the goal, and what happened. */
+export function buildGuestGradingInput(
+  conversation: GradedTurns & Pick<AiOrderingEvalConversationEntity, 'goal'>,
   menu: PublicMenuDto,
 ): string {
   const names = menuNames(menu);
   const expected = expectedFinalCart(conversation.goal, menu);
-  const stopLine =
-    conversation.stopReason && STOP_LINES[conversation.stopReason];
   const goal = [
     ...conversation.goal.steps.map(
       (step, index) => `${index + 1}. ${step.text}`,
@@ -410,12 +461,18 @@ export function buildGradingInput(
 
   return [
     `## 顧客的目標\n\n${goal.join('\n')}`,
-    `## 對話\n\n${conversation.turns
-      .map((turn) =>
-        renderTurn(turn, names, conversation.stopReason === 'budget_exceeded'),
-      )
-      .join('\n\n')}`,
-    ...(stopLine ? [stopLine] : []),
-    `## 最後的購物車\n\n${renderCart(conversation.finalOwnCart, names).join('\n')}`,
+    ...renderConversation(conversation, names, GUEST_STOP_LINES),
   ].join('\n\n');
+}
+
+/** One conversation for the assistant's grader, which is not told the goal. */
+export function buildAssistantGradingInput(
+  conversation: GradedTurns,
+  menu: PublicMenuDto,
+): string {
+  return renderConversation(
+    conversation,
+    menuNames(menu),
+    ASSISTANT_STOP_LINES,
+  ).join('\n\n');
 }

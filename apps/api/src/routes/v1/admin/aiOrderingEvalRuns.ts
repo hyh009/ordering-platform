@@ -481,21 +481,28 @@ router.use(requireAuth, requireSuperAdmin());
  *               type: string
  *               description: The brief the guest model was given.
  *             gradingTranscript:
- *               type: object
- *               description: The latest grading attempt's two messages and raw answers. Absent when none is stored.
- *               required: [instructions, input, answers, at]
- *               properties:
- *                 instructions:
- *                   type: string
- *                 input:
- *                   type: string
- *                 answers:
- *                   type: array
- *                   items:
- *                     type: string
- *                 at:
- *                   type: string
- *                   format: date-time
+ *               description: What the latest grading attempt sent each grader, and its raw answers. Absent when none is stored.
+ *               oneOf:
+ *                 - type: object
+ *                   description: `assistant` is absent when the guest grader did not succeed.
+ *                   required: [guest, at]
+ *                   properties:
+ *                     guest:
+ *                       $ref: '#/components/schemas/AiOrderingEvalGraderTranscript'
+ *                     assistant:
+ *                       $ref: '#/components/schemas/AiOrderingEvalGraderTranscript'
+ *                     at:
+ *                       type: string
+ *                       format: date-time
+ *                 - description: An attempt stored before the graders were split.
+ *                   allOf:
+ *                     - $ref: '#/components/schemas/AiOrderingEvalGraderTranscript'
+ *                     - type: object
+ *                       required: [at]
+ *                       properties:
+ *                         at:
+ *                           type: string
+ *                           format: date-time
  *             turns:
  *               type: array
  *               items:
@@ -721,6 +728,18 @@ router.use(requireAuth, requireSuperAdmin());
  *         subject:
  *           type: string
  *           description: A product id (or `none`) for a type counted per product, a short label for one counted per kind.
+ *     AiOrderingEvalGraderTranscript:
+ *       type: object
+ *       required: [instructions, input, answers]
+ *       properties:
+ *         instructions:
+ *           type: string
+ *         input:
+ *           type: string
+ *         answers:
+ *           type: array
+ *           items:
+ *             type: string
  *     AiOrderingEvalScoredProblem:
  *       allOf:
  *         - $ref: '#/components/schemas/AiOrderingEvalProblem'
@@ -743,7 +762,7 @@ router.use(requireAuth, requireSuperAdmin());
  *           type: boolean
  *         guestReason:
  *           type: string
- *           description: One conversation's read only. Why the grading model found the guest test invalid; `modelResult` carries the same field.
+ *           description: One conversation's read only. Why the grading model found the guest test invalid, up to 2000 characters; `modelResult` carries the same field.
  *         changed:
  *           type: boolean
  *           description: The result shown is the admin's.
@@ -773,7 +792,7 @@ router.use(requireAuth, requireSuperAdmin());
  *               format: date-time
  *             usage:
  *               type: object
- *               description: The call's tokens and approximate cost.
+ *               description: The tokens and approximate cost of the calls that made the result.
  *             comparable:
  *               type: boolean
  *     AiOrderingEvalRunGrading:

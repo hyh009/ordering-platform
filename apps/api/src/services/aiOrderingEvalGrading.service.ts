@@ -9,12 +9,16 @@ import {
 import { fitProblemToType } from '@src/modules/aiOrdering/evaluation/conversationGrading/problem';
 import { AI_ORDERING_EVAL_PROBLEM_TYPES } from '@src/modules/aiOrdering/evaluation/conversationGrading/problemTypes';
 import {
-  buildGradingInput,
-  buildGradingInstructions,
+  buildAssistantGradingInput,
+  buildAssistantGradingInstructions,
+  buildGuestGradingInput,
+  buildGuestGradingInstructions,
 } from '@src/modules/aiOrdering/evaluation/conversationGrading/prompt';
 import {
-  gradingResponseSchema,
-  parseGradingResponse,
+  assistantResponseSchema,
+  guestResponseSchema,
+  parseAssistantResponse,
+  parseGuestResponse,
 } from '@src/modules/aiOrdering/evaluation/conversationGrading/response';
 import { isAiOrderingEvalGradeable } from '@src/modules/aiOrdering/evaluation/grading';
 import { extractText } from '@src/modules/aiOrdering/runtime/model';
@@ -36,6 +40,7 @@ import type {
 } from '@repo/shared';
 import type {
   AiOrderingEvalConversationEntity,
+  AiOrderingEvalGraderTranscript,
   AiOrderingEvalProblem,
   AiOrderingEvalRunEntity,
   AiOrderingEvalRunGrading,
@@ -57,7 +62,29 @@ export type AiOrderingEvalGradingServiceDeps = {
   now: () => Date;
 };
 
-type Prompt = ReturnType<typeof buildGradingInstructions>;
+/** Each grader's model and what every conversation of the run shares. */
+type Graders = {
+  guest: { model: AiOrderingTextModel; instructions: string };
+  assistant: {
+    model: AiOrderingTextModel;
+    instructions: string;
+    productIds: Map<string, string>;
+  };
+};
+
+/** The calls one grader made for one conversation. */
+type GraderUsage = { calls: number; usage?: AiOrderingTokenUsage };
+
+const addUsage = (
+  first: AiOrderingTokenUsage | undefined,
+  second: AiOrderingTokenUsage | undefined,
+): AiOrderingTokenUsage | undefined =>
+  first && second
+    ? {
+        inputTokens: first.inputTokens + second.inputTokens,
+        outputTokens: first.outputTokens + second.outputTokens,
+      }
+    : (first ?? second);
 
 const errorText = (error: unknown) =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -82,23 +109,36 @@ export class AiOrderingEvalGradingService {
     }
 
     // The schema names the run's own product codes, so the prompt comes first.
-    const prompt = buildGradingInstructions(
+    const prompt = buildAssistantGradingInstructions(
       run.menu,
       AI_ORDERING_EVAL_PROBLEM_TYPES,
     );
-    const model = this.deps.createModel(
-      gradingResponseSchema(AI_ORDERING_EVAL_PROBLEM_TYPES, [
+    const guestModel = this.deps.createModel(guestResponseSchema());
+    const assistantModel = this.deps.createModel(
+      assistantResponseSchema(AI_ORDERING_EVAL_PROBLEM_TYPES, [
         ...prompt.productIds.keys(),
       ]),
     );
     const { provider, model: modelName } = AI_ORDERING_EVAL_GRADING_MODEL;
 
-    if (!model) {
+    if (!guestModel || !assistantModel) {
       throw new BadRequestError(
         `The grading model has no configured route for ${provider}/${modelName}`,
         ERROR_CODES.AI_ORDERING_EVAL_MODEL_UNAVAILABLE,
       );
     }
+
+    const graders: Graders = {
+      guest: {
+        model: guestModel,
+        instructions: buildGuestGradingInstructions(),
+      },
+      assistant: {
+        model: assistantModel,
+        instructions: prompt.text,
+        productIds: prompt.productIds,
+      },
+    };
 
     const conversations = await this.deps.conversations.listByRun(run.id);
     const gradeable = conversations.filter(isAiOrderingEvalGradeable);
@@ -138,8 +178,7 @@ export class AiOrderingEvalGradingService {
     void this.execute(
       run,
       gradeable.map((conversation) => conversation.id),
-      prompt,
-      model,
+      graders,
       progress,
     ).catch(async (error: unknown) => {
       logger.error(
@@ -201,8 +240,7 @@ export class AiOrderingEvalGradingService {
   private async execute(
     run: AiOrderingEvalRunEntity,
     conversationIds: string[],
-    prompt: Prompt,
-    model: AiOrderingTextModel,
+    graders: Graders,
     progress: AiOrderingEvalRunGrading,
   ): Promise<void> {
     for (const conversationId of conversationIds) {
@@ -214,13 +252,7 @@ export class AiOrderingEvalGradingService {
       if (!conversation) continue;
 
       try {
-        await this.gradeConversation(
-          run,
-          conversation,
-          prompt,
-          model,
-          progress,
-        );
+        await this.gradeConversation(run, conversation, graders, progress);
       } catch (error) {
         logger.warn(
           { err: error, runId: run.id, conversationId },
@@ -245,19 +277,124 @@ export class AiOrderingEvalGradingService {
     });
   }
 
+  /**
+   * The guest's grader, then the assistant's, whatever the first found. The
+   * guest's result is kept before the second is asked, so a failure there does
+   * not ask the first again.
+   */
   private async gradeConversation(
     run: AiOrderingEvalRunEntity,
     conversation: AiOrderingEvalConversationEntity,
-    prompt: Prompt,
-    model: AiOrderingTextModel,
+    { guest, assistant }: Graders,
     progress: AiOrderingEvalRunGrading,
   ): Promise<void> {
-    const input = buildGradingInput(conversation, run.menu);
-    const messages = [new SystemMessage(prompt.text), new HumanMessage(input)];
-    const answers: string[] = [];
-    let usage: AiOrderingTokenUsage | undefined;
-    const ask = async () => {
+    const guestSent: AiOrderingEvalGraderTranscript = {
+      instructions: guest.instructions,
+      input: buildGuestGradingInput(conversation, run.menu),
+      answers: [],
+    };
+    let assistantSent: AiOrderingEvalGraderTranscript | undefined;
+    const kept = reusableGuest(conversation, guestSent, progress.model);
+    let guestUsage: GraderUsage;
+    const assistantUsage: GraderUsage = { calls: 0 };
+    let verdict: ReturnType<typeof parseGuestResponse>;
+    let problems: AiOrderingEvalProblem[];
+
+    try {
+      if (kept) {
+        guestSent.answers = [...kept.answers];
+        guestUsage = {
+          calls: kept.calls,
+          ...(kept.usage ? { usage: kept.usage } : {}),
+        };
+        verdict = {
+          guestValid: kept.guestValid,
+          ...(kept.guestReason ? { guestReason: kept.guestReason } : {}),
+        };
+      } else {
+        guestUsage = { calls: 0 };
+        verdict = await this.ask(
+          guest.model,
+          guestSent,
+          parseGuestResponse,
+          progress,
+          guestUsage,
+          { runId: run.id, conversationId: conversation.id },
+        );
+
+        await this.deps.conversations.saveKeptGuest(conversation.id, {
+          ...guestSent,
+          ...guestUsage,
+          ...verdict,
+          model: { ...progress.model },
+        });
+      }
+
+      assistantSent = {
+        instructions: assistant.instructions,
+        input: buildAssistantGradingInput(conversation, run.menu),
+        answers: [],
+      };
+      problems = await this.ask(
+        assistant.model,
+        assistantSent,
+        (text) =>
+          parseAssistantResponse(
+            text,
+            AI_ORDERING_EVAL_PROBLEM_TYPES,
+            assistant.productIds,
+            conversation.turns.at(-1)?.turnNumber ?? 0,
+          ),
+        progress,
+        assistantUsage,
+        { runId: run.id, conversationId: conversation.id },
+      );
+    } finally {
+      await this.deps.conversations.saveGradingTranscript(conversation.id, {
+        guest: guestSent,
+        ...(assistantSent ? { assistant: assistantSent } : {}),
+        at: this.deps.now(),
+      });
+    }
+
+    const usage = addUsage(guestUsage.usage, assistantUsage.usage);
+
+    await this.deps.conversations.saveModelGrade(
+      conversation.id,
+      {
+        ...verdict,
+        problems,
+        model: { ...progress.model },
+        standard: structuredClone(AI_ORDERING_EVAL_PROBLEM_TYPES),
+        calls: guestUsage.calls + assistantUsage.calls,
+        splitGraders: true,
+        ...(usage ? { usage } : {}),
+        gradedAt: this.deps.now(),
+      },
+      conversation.grading?.latest,
+    );
+  }
+
+  /**
+   * One grader's answer. An answer that cannot be read is asked for once more.
+   * A failed call is not: the model library retries those itself. Adds to
+   * `sent`, `progress` and `used` as it goes, so a failure keeps them.
+   */
+  private async ask<Result>(
+    model: AiOrderingTextModel,
+    sent: AiOrderingEvalGraderTranscript,
+    read: (text: string) => Result,
+    progress: AiOrderingEvalRunGrading,
+    used: GraderUsage,
+    context: { runId: string; conversationId: string },
+  ): Promise<Result> {
+    const messages = [
+      new SystemMessage(sent.instructions),
+      new HumanMessage(sent.input),
+    ];
+    const call = async () => {
       progress.usage.calls += 1;
+      used.calls += 1;
       const answer = await model.invoke(messages).catch((error: unknown) => {
         progress.usage.callsWithoutUsage += 1;
         throw error;
@@ -267,63 +404,27 @@ export class AiOrderingEvalGradingService {
       if (answer.usage) {
         progress.usage.inputTokens += answer.usage.inputTokens;
         progress.usage.outputTokens += answer.usage.outputTokens;
-        usage = {
-          inputTokens: (usage?.inputTokens ?? 0) + answer.usage.inputTokens,
-          outputTokens: (usage?.outputTokens ?? 0) + answer.usage.outputTokens,
-        };
+        used.usage = addUsage(used.usage, answer.usage)!;
       } else {
         progress.usage.callsWithoutUsage += 1;
       }
 
       const text = extractText(answer.content);
-      answers.push(text);
+      sent.answers.push(text);
 
       return text;
     };
-    const read = (text: string) =>
-      parseGradingResponse(
-        text,
-        AI_ORDERING_EVAL_PROBLEM_TYPES,
-        prompt.productIds,
-        conversation.turns.at(-1)?.turnNumber ?? 0,
-      );
-
-    // An answer that cannot be read is asked for once more. A failed call is
-    // not: the model library retries those itself.
-    let result: ReturnType<typeof read>;
+    const first = await call();
 
     try {
-      const first = await ask();
-
-      try {
-        result = read(first);
-      } catch (error) {
-        logger.warn(
-          { err: error, runId: run.id, conversationId: conversation.id },
-          'AI ordering eval grading answer could not be read, asking again',
-        );
-        result = read(await ask());
-      }
-    } finally {
-      await this.deps.conversations.saveGradingTranscript(conversation.id, {
-        instructions: prompt.text,
-        input,
-        answers,
-        at: this.deps.now(),
-      });
+      return read(first);
+    } catch (error) {
+      logger.warn(
+        { err: error, ...context },
+        'AI ordering eval grading answer could not be read, asking again',
+      );
+      return read(await call());
     }
-
-    await this.deps.conversations.saveModelGrade(
-      conversation.id,
-      {
-        ...result,
-        model: { ...progress.model },
-        standard: structuredClone(AI_ORDERING_EVAL_PROBLEM_TYPES),
-        ...(usage ? { usage } : {}),
-        gradedAt: this.deps.now(),
-      },
-      conversation.grading?.latest,
-    );
   }
 
   private async findRun(runId: string): Promise<AiOrderingEvalRunEntity> {
@@ -367,6 +468,23 @@ export class AiOrderingEvalGradingService {
       );
     }
   }
+}
+
+/** The kept guest result, if it answers what would be asked now. */
+function reusableGuest(
+  conversation: AiOrderingEvalConversationEntity,
+  sent: AiOrderingEvalGraderTranscript,
+  model: AiOrderingEvalRunGrading['model'],
+) {
+  const kept = conversation.gradingKeptGuest;
+
+  return kept &&
+    kept.model.provider === model.provider &&
+    kept.model.model === model.model &&
+    kept.instructions === sent.instructions &&
+    kept.input === sent.input
+    ? kept
+    : undefined;
 }
 
 /** The admin's problems, each with what its type needs and nothing else. */

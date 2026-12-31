@@ -385,6 +385,9 @@ const manualResources: Resource = {
           cartResultColumn: '購物車結果',
           grading: {
             answer: '回覆 {{number}}',
+            assistantGrader: '助理評分員',
+            assistantNotAsked: '沒有詢問助理評分員。',
+            guestGrader: '顧客評分員',
             hideTranscript: '收合',
             input: '送出的本場對話',
             instructions: '評分指示',

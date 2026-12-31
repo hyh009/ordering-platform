@@ -9,7 +9,7 @@ import { goal } from './fixtures/aiOrderingSimulator.js';
 import { toAiOrderingEvalRunGradingDto } from '../src/models/aiOrderingEval/gradeMapper.js';
 import { AI_ORDERING_EVAL_GRADING_MODEL } from '../src/modules/aiOrdering/evaluation/conversationGrading/model.js';
 import { AI_ORDERING_EVAL_PROBLEM_TYPES as TYPES } from '../src/modules/aiOrdering/evaluation/conversationGrading/problemTypes.js';
-import { buildGradingInput } from '../src/modules/aiOrdering/evaluation/conversationGrading/prompt.js';
+import { buildGuestGradingInput } from '../src/modules/aiOrdering/evaluation/conversationGrading/prompt.js';
 import { AI_ORDERING_MENU_FIXTURE } from '../src/modules/aiOrdering/evaluation/fixture.js';
 
 import type { AiOrderingEvalModelGrade } from '../src/models/aiOrderingEval/model.js';
@@ -43,7 +43,7 @@ const render = (
   events: SimulatorTurnEvent[],
   stopReason: SimulatorStopReason = 'done',
 ) =>
-  buildGradingInput(
+  buildGuestGradingInput(
     {
       goal: goal(),
       turns: [{ turnNumber: 1, events, cartAfter: [] }],
@@ -255,6 +255,7 @@ describe('comparable results', () => {
             problems: [],
             model: AI_ORDERING_EVAL_GRADING_MODEL,
             standard: TYPES,
+            splitGraders: true,
             gradedAt: new Date(),
             ...overrides,
           },
@@ -274,6 +275,10 @@ describe('comparable results', () => {
         ),
       }),
     ).toBe(true);
+  });
+
+  it('is not for a result of the single grader', () => {
+    expect(notComparable({ splitGraders: undefined })).toBe(true);
   });
 
   it('stays comparable when only the points changed', () => {

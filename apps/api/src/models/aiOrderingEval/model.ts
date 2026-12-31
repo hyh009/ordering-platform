@@ -48,13 +48,38 @@ export type AiOrderingEvalModelGrade = AiOrderingEvalGradeResult & {
   model: AiOrderingEvalModelChoice;
   /** A copy of the standard and points as they were. */
   standard: AiOrderingEvalProblemType[];
+  /** Summed over the calls that made this result. */
   usage?: AiOrderingTokenUsage;
+  /** How many calls made it. Absent on results stored with one grader. */
+  calls?: number;
+  /** Made by separate guest and assistant graders. Absent on earlier results. */
+  splitGraders?: true;
   gradedAt: Date;
 };
 
 export type AiOrderingEvalAdminGrade = AiOrderingEvalGradeResult & {
   updatedByUserId: string;
   updatedAt: Date;
+};
+
+/** What one grader was sent, and one raw answer per call that returned. */
+export type AiOrderingEvalGraderTranscript = {
+  instructions: string;
+  input: string;
+  answers: string[];
+};
+
+/**
+ * The guest result of a grading whose assistant grader did not succeed, kept so
+ * the next attempt does not ask again. Reused only while the model, the
+ * instructions and the input are the same.
+ */
+export type AiOrderingEvalKeptGuest = AiOrderingEvalGraderTranscript & {
+  guestValid: boolean;
+  guestReason?: string;
+  model: AiOrderingEvalModelChoice;
+  usage?: AiOrderingTokenUsage;
+  calls: number;
 };
 
 /** A conversation's gradings. Scores are not stored. */
@@ -71,15 +96,16 @@ export type AiOrderingEvalConversationGrading = {
 /**
  * What the latest grading attempt sent and got back, super admin only. Stored
  * as sent: the prompt format changes, so it cannot be rebuilt later. Kept when
- * the attempt failed.
+ * the attempt failed. `assistant` is absent when the guest grader did not succeed;
+ * attempts stored with one grader hold its fields at the top.
  */
-export type AiOrderingEvalGradingTranscript = {
-  instructions: string;
-  input: string;
-  /** One raw answer per call that returned. */
-  answers: string[];
-  at: Date;
-};
+export type AiOrderingEvalGradingTranscript = { at: Date } & (
+  | {
+      guest: AiOrderingEvalGraderTranscript;
+      assistant?: AiOrderingEvalGraderTranscript;
+    }
+  | AiOrderingEvalGraderTranscript
+);
 
 /** The latest grading pass over a run. */
 export type AiOrderingEvalRunGrading = {
@@ -216,6 +242,8 @@ export type AiOrderingEvalConversationEntity = {
   grading?: AiOrderingEvalConversationGrading;
   /** Apart from `grading`, which lists load. */
   gradingTranscript?: AiOrderingEvalGradingTranscript;
+  /** As the transcript is. Removed once a full result is saved. */
+  gradingKeptGuest?: AiOrderingEvalKeptGuest;
   error?: string;
   startedAt?: Date;
   finishedAt?: Date;
@@ -237,6 +265,7 @@ export type AiOrderingEvalConversationSummary = Omit<
   | 'brief'
   | 'models'
   | 'gradingTranscript'
+  | 'gradingKeptGuest'
 > & { turnCount: number };
 
 /**

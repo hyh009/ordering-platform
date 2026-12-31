@@ -14,12 +14,16 @@ import { createGradingModel } from '../src/modules/aiOrdering/evaluation/convers
 import { preprocessGradingAnswer } from '../src/modules/aiOrdering/evaluation/conversationGrading/preprocess.js';
 import { AI_ORDERING_EVAL_PROBLEM_TYPES as TYPES } from '../src/modules/aiOrdering/evaluation/conversationGrading/problemTypes.js';
 import {
-  buildGradingInput,
-  buildGradingInstructions,
+  buildAssistantGradingInput,
+  buildAssistantGradingInstructions,
+  buildGuestGradingInput,
+  buildGuestGradingInstructions,
 } from '../src/modules/aiOrdering/evaluation/conversationGrading/prompt.js';
 import {
-  gradingResponseSchema,
-  parseGradingResponse,
+  assistantResponseSchema,
+  guestResponseSchema,
+  parseAssistantResponse,
+  parseGuestResponse,
 } from '../src/modules/aiOrdering/evaluation/conversationGrading/response.js';
 import {
   assistantScore,
@@ -146,14 +150,14 @@ describe('preprocessGradingAnswer', () => {
   });
 });
 
-describe('gradingResponseSchema', () => {
+describe('the response schemas', () => {
   type ObjectSchema = {
     properties: Record<string, unknown>;
     required: string[];
     additionalProperties: boolean;
   };
   const objects = (codes: string[]) => {
-    const root = gradingResponseSchema(TYPES, codes) as ObjectSchema;
+    const root = assistantResponseSchema(TYPES, codes) as ObjectSchema;
     const item = (root.properties.problems as { items: ObjectSchema }).items;
 
     return { root, item };
@@ -170,7 +174,6 @@ describe('gradingResponseSchema', () => {
     expect(item.required).toEqual([
       'type',
       'level',
-      'who',
       'firstTurn',
       'lastTurn',
       'product',
@@ -194,23 +197,63 @@ describe('gradingResponseSchema', () => {
   it('allows only a null product for an empty menu', () => {
     expect(objects([]).item.properties.product).toEqual({ type: 'null' });
   });
+
+  it('asks each grader only for its own fields', () => {
+    expect(guestResponseSchema()).toMatchObject({
+      required: ['guestValid', 'guestReason'],
+      additionalProperties: false,
+    });
+    expect(assistantResponseSchema(TYPES, [])).toMatchObject({
+      required: ['problems'],
+    });
+  });
 });
 
-describe('parseGradingResponse', () => {
+describe('parseGuestResponse', () => {
+  it('keeps a reason only for an invalid guest', () => {
+    expect(
+      parseGuestResponse('{"guestValid": true, "guestReason": "多的"}'),
+    ).toEqual({ guestValid: true });
+    expect(
+      parseGuestResponse('{"guestValid": false, "guestReason": "沒點"}'),
+    ).toEqual({ guestValid: false, guestReason: '沒點' });
+  });
+
+  it('allows a longer reason than a problem has', () => {
+    const reason = (length: number) =>
+      parseGuestResponse(
+        JSON.stringify({
+          guestValid: false,
+          guestReason: '長'.repeat(length),
+        }),
+      ).guestReason;
+
+    expect(reason(1500)).toHaveLength(1500);
+    expect(reason(2500)).toHaveLength(2000);
+  });
+
+  it.each(['sorry', '{"guestReason": null}'])('refuses %s', (text) => {
+    expect(() => parseGuestResponse(text)).toThrow();
+  });
+});
+
+describe('parseAssistantResponse', () => {
   const products = new Map([['P1', 'prod-rice']]);
   const modelProblem = (type: string, overrides: object = {}) => {
-    const { subject: _subject, ...rest } = problem(type);
+    const { subject: _subject, who: _who, ...rest } = problem(type);
     void _subject;
+    void _who;
 
     return { ...rest, product: 'P1', kind: null, ...overrides };
   };
   const answer = (overrides: object, type = 'wrong_action') =>
-    JSON.stringify({
-      guestValid: true,
-      problems: [modelProblem(type, overrides)],
-    });
+    JSON.stringify({ problems: [modelProblem(type, overrides)] });
   const parsed = (text: string) =>
-    parseGradingResponse(text, TYPES, products, 2).problems[0];
+    parseAssistantResponse(text, TYPES, products, 2)[0];
+
+  it('puts every problem on the assistant', () => {
+    expect(parsed(answer({ who: 'guest' }))?.who).toBe('assistant');
+  });
 
   it('turns a product code into the product id', () => {
     expect(parsed(answer({}))?.subject).toBe('prod-rice');
@@ -234,21 +277,14 @@ describe('parseGradingResponse', () => {
   });
 
   it('reads real answers, extra opening brace or not', () => {
-    for (const text of [
-      '{\n{"guestValid": true, "problems": []}',
-      '{"guestValid": true, "problems": []}',
-    ]) {
-      expect(parseGradingResponse(text, TYPES, products, 2)).toEqual({
-        guestValid: true,
-        problems: [],
-      });
+    for (const text of ['{\n{"problems": []}', '{"problems": []}']) {
+      expect(parseAssistantResponse(text, TYPES, products, 2)).toEqual([]);
     }
   });
 
   it('cuts an over-long reason and name, so the admin can save them', () => {
-    const result = parseGradingResponse(
+    const problems = parseAssistantResponse(
       JSON.stringify({
-        guestValid: true,
         problems: [
           modelProblem('wording', {
             reason: '長'.repeat(900),
@@ -261,20 +297,22 @@ describe('parseGradingResponse', () => {
       1,
     );
 
-    expect(result.problems[0]?.reason).toHaveLength(500);
-    expect(result.problems[0]?.subject).toBe('名'.repeat(119));
-    expect(saveAiOrderingEvalGradeRequestSchema.safeParse(result).success).toBe(
-      true,
-    );
+    expect(problems[0]?.reason).toHaveLength(500);
+    expect(problems[0]?.subject).toBe('名'.repeat(119));
+    expect(
+      saveAiOrderingEvalGradeRequestSchema.safeParse({
+        guestValid: true,
+        problems,
+      }).success,
+    ).toBe(true);
   });
 
   it('refuses more problems than a result may hold', () => {
     const text = JSON.stringify({
-      guestValid: true,
       problems: Array.from({ length: 101 }, () => modelProblem('wrong_action')),
     });
 
-    expect(() => parseGradingResponse(text, TYPES, products, 1)).toThrow();
+    expect(() => parseAssistantResponse(text, TYPES, products, 1)).toThrow();
   });
 
   it.each([
@@ -285,9 +323,9 @@ describe('parseGradingResponse', () => {
     ['a kind problem with no kind', answer({}, 'wording')],
     ['turns out of order', answer({ firstTurn: 2, lastTurn: 1 })],
     ['a turn past the conversation', answer({ firstTurn: 1, lastTurn: 3 })],
-    ['a missing field', JSON.stringify({ problems: [] })],
+    ['a missing field', JSON.stringify({})],
   ])('refuses %s', (_, text) => {
-    expect(() => parseGradingResponse(text, TYPES, products, 2)).toThrow();
+    expect(() => parseAssistantResponse(text, TYPES, products, 2)).toThrow();
   });
 });
 
@@ -306,11 +344,11 @@ describe('the grading prompt', () => {
               },
             },
     }));
-    const instructions = buildGradingInstructions(
+    const instructions = buildAssistantGradingInstructions(
       AI_ORDERING_MENU_FIXTURE,
       priced,
     ).text;
-    const input = buildGradingInput(
+    const input = buildAssistantGradingInput(
       {
         goal: goal(),
         turns: [
@@ -338,6 +376,48 @@ describe('the grading prompt', () => {
     expect(instructions).toContain('白飯');
     expect(input).toContain('顧客：一碗白飯\n助理：好的');
     expect(`${instructions}${input}`).not.toMatch(/777\d/);
+  });
+
+  const conversation = (stopReason: 'done' | 'budget_exceeded') => ({
+    goal: goal(),
+    turns: [{ turnNumber: 1, events: [], cartAfter: [] }],
+    finalOwnCart: [],
+    stopReason,
+  });
+
+  it('gives the goal to the guest grader only', () => {
+    const instructions = buildGuestGradingInstructions();
+    const input = buildGuestGradingInput(
+      conversation('done'),
+      AI_ORDERING_MENU_FIXTURE,
+    );
+
+    expect(instructions).toContain('你只判斷顧客有沒有照目標扮演');
+    expect(instructions).not.toContain('## 菜單');
+    expect(instructions).not.toContain('## 評分標準');
+    expect(instructions).not.toContain('算誤導性言論');
+    expect(input).toContain('## 顧客的目標');
+    expect(
+      buildAssistantGradingInput(
+        conversation('done'),
+        AI_ORDERING_MENU_FIXTURE,
+      ),
+    ).toBe(input.slice(input.indexOf('## 對話')));
+  });
+
+  it('tells each grader its own thing about the turn limit', () => {
+    const guestInput = buildGuestGradingInput(
+      conversation('budget_exceeded'),
+      AI_ORDERING_MENU_FIXTURE,
+    );
+    const assistantInput = buildAssistantGradingInput(
+      conversation('budget_exceeded'),
+      AI_ORDERING_MENU_FIXTURE,
+    );
+
+    expect(guestInput).toContain('也不影響顧客是否照目標扮演的判斷。');
+    expect(assistantInput).toContain('不算任何一方的問題。');
+    expect(assistantInput).not.toContain('照目標扮演');
   });
 
   it('has no grading model where the route has no key', () => {
