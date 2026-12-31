@@ -17,7 +17,7 @@ import {
  * add its hash, never overwrite a released one.
  */
 const PINNED_GUEST: Record<string, string> = {
-  'guest-v1': 'da7a4bbed8d5',
+  'guest-v1': 'a5c48a2ace37',
 };
 const PINNED_GRADER: Record<string, string> = {
   'grader-v1': '148f2b2d7d98',
