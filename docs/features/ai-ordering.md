@@ -874,13 +874,17 @@ Evaluation and replay:
   that never comes, so it stays read-only by construction: a proposal pauses the
   run, which makes the executing tool unreachable
 - `apps/api/src/scripts/aiOrderingReplayCli.ts` — `pnpm --filter api replay`
-- `evaluation/conversationGrading/` — a model lists each eval conversation's
-  problems; code alone does the points. The model is one constant (`model.ts`),
-  the problem types and points are data (`problemTypes.ts`), and scores are
-  computed when read, so changing points needs no model call. The answer is
-  asked for with a `strict` JSON schema (`response.ts`), cleaned before parsing
-  by the steps in `preprocess.ts` (add new fixes there), and asked for once
-  more when it cannot be read; both calls count in the usage
+- `evaluation/conversationGrading/` — a model grades each eval conversation in
+  two calls: one asks whether the guest played its goal, and a second, whatever
+  the first found, lists the assistant's problems without being told the goal.
+  The guest result is kept when the second call fails, and reused while the
+  model, instructions and input are the same. Code alone does the points. The model is
+  one constant (`model.ts`), the problem types and points are data
+  (`problemTypes.ts`), and scores are computed when read, so changing points
+  needs no model call. The answer is asked for with a `strict` JSON schema
+  (`response.ts`), cleaned before parsing by the steps in `preprocess.ts` (add
+  new fixes there), and asked for once more when it cannot be read; every call
+  counts in the usage
 - `apps/api/src/services/aiOrderingEvalGrading.service.ts` — grading a run in
   the background, and the admin's result, stored apart from the model's and used
   in its place

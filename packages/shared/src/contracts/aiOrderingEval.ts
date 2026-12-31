@@ -186,6 +186,8 @@ export const AI_ORDERING_EVAL_GRADE_LIMITS = {
   problems: 100,
   turnNumber: 1000,
   reasonLength: 500,
+  /** The guest grader may list several things in its one reason. */
+  guestReasonLength: 2000,
   subjectLength: 120,
 } as const;
 
@@ -392,7 +394,7 @@ export type AiOrderingEvalModelGradeDto = {
   gradedAt: string;
   /** Absent when the call reported no usage. */
   usage?: AiOrderingEvalSideUsageDto;
-  /** False when another model or standard than today's graded it. */
+  /** False when other graders, model or standard than today's graded it. */
   comparable: boolean;
 };
 
@@ -680,21 +682,33 @@ export type AiOrderingEvalGuestTraceTurnDto = {
   }[];
 };
 
+/** What one grader was sent, and one raw answer per call that returned. */
+export type AiOrderingEvalGraderTranscriptDto = {
+  instructions: string;
+  input: string;
+  answers: string[];
+};
+
+/**
+ * What the latest grading attempt sent the graders, and their raw answers.
+ * `assistant` is absent when the guest grader did not succeed. Attempts stored before
+ * the graders were split hold one grader's fields at the top.
+ */
+export type AiOrderingEvalGradingTranscriptDto = { at: string } & (
+  | {
+      guest: AiOrderingEvalGraderTranscriptDto;
+      assistant?: AiOrderingEvalGraderTranscriptDto;
+    }
+  | AiOrderingEvalGraderTranscriptDto
+);
+
 export type AiOrderingEvalConversationDetailDto = Omit<
   AiOrderingEvalConversationSummaryDto,
   'grading'
 > & {
   grading: AiOrderingEvalConversationGradingDetailDto;
-  /**
-   * What the latest grading attempt sent the grading model, and its raw
-   * answers. Absent on conversations graded before these were stored.
-   */
-  gradingTranscript?: {
-    instructions: string;
-    input: string;
-    answers: string[];
-    at: string;
-  };
+  /** Absent on conversations graded before transcripts were stored. */
+  gradingTranscript?: AiOrderingEvalGradingTranscriptDto;
   goal: AiOrderingEvalGoal;
   seed: number;
   models: { simulator?: string; assistant?: string };

@@ -64,6 +64,7 @@ const conversationEntityKeys = [
   'simulatorTrace',
   'grading',
   'gradingTranscript',
+  'gradingKeptGuest',
   'error',
   'startedAt',
   'finishedAt',
@@ -392,8 +393,15 @@ export const aiOrderingEvalConversationMongoRepository: AiOrderingEvalConversati
             'grading.latest': latest,
             ...(previous ? { 'grading.previous': previous } : {}),
           },
-          $unset: { 'grading.failure': 1 },
+          $unset: { 'grading.failure': 1, gradingKeptGuest: 1 },
         },
+      );
+    },
+
+    async saveKeptGuest(conversationId, keptGuest) {
+      await AiOrderingEvalConversationMongoModel.updateOne(
+        { id: conversationId },
+        { $set: { gradingKeptGuest: keptGuest } },
       );
     },
 

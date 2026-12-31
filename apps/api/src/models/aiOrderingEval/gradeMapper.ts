@@ -74,9 +74,12 @@ function sideUsage(
   };
 }
 
-/** Whether today's model and standard graded it. Points do not matter. */
+/**
+ * Whether today's graders, model and standard graded it. Points do not matter.
+ */
 function isComparable(grade: AiOrderingEvalModelGrade): boolean {
   return (
+    grade.splitGraders === true &&
     grade.model.provider === AI_ORDERING_EVAL_GRADING_MODEL.provider &&
     grade.model.model === AI_ORDERING_EVAL_GRADING_MODEL.model &&
     renderStandard(grade.standard) ===
@@ -125,7 +128,7 @@ function toModelGradeDto(
     ...(grade.usage
       ? {
           usage: sideUsage(grade.model, {
-            calls: 1,
+            calls: grade.calls ?? 1,
             callsWithoutUsage: 0,
             ...grade.usage,
           }),

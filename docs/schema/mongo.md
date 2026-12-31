@@ -391,6 +391,8 @@ classDiagram
     Date? startedAt
     Date? finishedAt
     AiOrderingEvalConversationGrading? grading
+    AiOrderingEvalGradingTranscript? gradingTranscript
+    AiOrderingEvalKeptGuest? gradingKeptGuest
   }
 
   class AiOrderingEvalRunGrading {

@@ -13,6 +13,7 @@ import type {
   AiOrderingEvalConversationEntity,
   AiOrderingEvalConversationGrading,
   AiOrderingEvalGradingTranscript,
+  AiOrderingEvalKeptGuest,
   AiOrderingEvalConversationSummary,
   AiOrderingEvalModelGrade,
   AiOrderingEvalRunCounts,
@@ -135,11 +136,16 @@ export type AiOrderingEvalConversationRepository = {
     to: AiOrderingEvalConversationStatus;
     at: Date;
   }): Promise<void>;
-  /** A new model result, with the one it replaces. Clears a failure. */
+  /** A new model result, with the one it replaces. Clears a failure and a kept guest. */
   saveModelGrade(
     conversationId: string,
     latest: AiOrderingEvalModelGrade,
     previous: AiOrderingEvalModelGrade | undefined,
+  ): Promise<void>;
+  /** Replaces an earlier kept guest. */
+  saveKeptGuest(
+    conversationId: string,
+    keptGuest: AiOrderingEvalKeptGuest,
   ): Promise<void>;
   /** Leaves the earlier results as they are. */
   saveGradeFailure(

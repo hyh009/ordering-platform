@@ -5,6 +5,7 @@ import type {
   AiOrderingEvalConversationSummaryDto,
   AiOrderingEvalGoal,
   AiOrderingEvalGoalCoverageDto,
+  AiOrderingEvalGraderTranscriptDto,
   AiOrderingEvalGroupDto,
   AiOrderingEvalModelChoice,
   AiOrderingEvalRuleAction,
@@ -35,6 +36,7 @@ export type EvalRunGrading = AiOrderingEvalRunDetailDto['grading'];
 export type EvalConversationGrading =
   AiOrderingEvalConversationSummaryDto['grading'];
 export type EvalGradingDetail = AiOrderingEvalConversationDetailDto['grading'];
+export type EvalGraderTranscript = AiOrderingEvalGraderTranscriptDto;
 export type EvalProblem = NonNullable<EvalGradingDetail['problems']>[number];
 export type EvalProblemType =
   AiOrderingEvalRunDetailDto['problemTypes'][number];

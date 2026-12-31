@@ -17,8 +17,9 @@ import type {
 import type { ReactNode } from 'react';
 
 /**
- * A conversation's grading: the score, the problems with their buttons on the
- * right, and beside an admin's result the model's own.
+ * A conversation's grading, the guest's apart from the assistant's: whether the
+ * test counts, the score, the problems with their buttons on the right, and
+ * beside an admin's result the model's own.
  */
 export function EvalGradeCard({
   grading,
@@ -141,38 +142,35 @@ export function EvalGradeCard({
             guestReason={grading.guestReason}
             guestValid={grading.guestValid ?? true}
             score={grading.score ?? 0}
-          >
-            <ProblemList
-              {...listProps}
-              problems={grading.problems ?? []}
-              actions={(index) => (
-                <>
-                  <Button
-                    disabled={isSaving}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      onEdit(index);
-                    }}
-                  >
-                    {tDefault('common.actions.edit', 'Edit')}
-                  </Button>
-                  <Button
-                    disabled={isSaving}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      onDelete(index);
-                    }}
-                  >
-                    {tDefault('common.actions.delete', 'Delete')}
-                  </Button>
-                </>
-              )}
-            />
-          </Result>
+            {...listProps}
+            problems={grading.problems ?? []}
+            actions={(index) => (
+              <>
+                <Button
+                  disabled={isSaving}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    onEdit(index);
+                  }}
+                >
+                  {tDefault('common.actions.edit', 'Edit')}
+                </Button>
+                <Button
+                  disabled={isSaving}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    onDelete(index);
+                  }}
+                >
+                  {tDefault('common.actions.delete', 'Delete')}
+                </Button>
+              </>
+            )}
+          />
         ) : null}
         {comparison ? (
           <Result
@@ -183,9 +181,9 @@ export function EvalGradeCard({
             guestReason={comparison.guestReason}
             guestValid={comparison.guestValid}
             score={comparison.score}
-          >
-            <ProblemList {...listProps} problems={comparison.problems} />
-          </Result>
+            {...listProps}
+            problems={comparison.problems}
+          />
         ) : null}
       </div>
 
@@ -223,65 +221,102 @@ function Result({
   score,
   guestValid,
   guestReason,
-  children,
-}: {
-  heading: string | null;
-  score: number;
-  guestValid: boolean;
-  guestReason: string | undefined;
-  children: ReactNode;
-}) {
-  const { tDefault } = useAppTranslation();
-
-  return (
-    <div className="min-w-0 space-y-2 text-sm">
-      {heading ? <h3 className="font-medium">{heading}</h3> : null}
-      <p className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">
-          {tDefault(
-            'admin.aiOrderingEval.grading.assistantScore',
-            'Assistant score: {{score}}',
-            { score },
-          )}
-        </span>
-        {guestValid ? (
-          <Badge variant="outline">
-            {tDefault(
-              'admin.aiOrderingEval.grading.validTest',
-              'Guest test valid',
-            )}
-          </Badge>
-        ) : (
-          <Badge variant="secondary">
-            {tDefault(
-              'admin.aiOrderingEval.grading.invalidLeftOut',
-              'Guest test invalid: left out of the average',
-            )}
-          </Badge>
-        )}
-      </p>
-      {!guestValid && guestReason ? (
-        <p className="text-muted-foreground wrap-anywhere">{guestReason}</p>
-      ) : null}
-      {children}
-    </div>
-  );
-}
-
-function ProblemList({
   problems,
   problemTypes,
   names,
   actions,
 }: {
+  heading: string | null;
+  score: number;
+  guestValid: boolean;
+  guestReason: string | undefined;
   problems: EvalProblem[];
   problemTypes: EvalProblemType[];
   names: EvalMenuNames;
   actions?: (index: number) => ReactNode;
 }) {
   const { tDefault } = useAppTranslation();
+  // Each keeps its place in the whole list, which editing goes by.
+  const entries = problems.map((problem, index) => ({ problem, index }));
+  const guestEntries = entries.filter(({ problem }) => problem.who === 'guest');
+  const assistantEntries = entries.filter(
+    ({ problem }) => problem.who === 'assistant',
+  );
+  const listProps = {
+    problemTypes,
+    names,
+    ...(actions ? { actions } : {}),
+  };
 
-  if (problems.length === 0) {
+  return (
+    <div className="min-w-0 space-y-3 text-sm">
+      {heading ? <h3 className="font-medium">{heading}</h3> : null}
+      <section className="space-y-2 rounded-lg border border-border p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h4 className="font-medium">
+            {tDefault('admin.aiOrderingEval.speaker.guest', 'Simulated guest')}
+          </h4>
+          {guestValid ? (
+            <Badge variant="outline">
+              {tDefault(
+                'admin.aiOrderingEval.grading.validTest',
+                'Guest test valid',
+              )}
+            </Badge>
+          ) : (
+            <Badge variant="secondary">
+              {tDefault(
+                'admin.aiOrderingEval.grading.invalidLeftOut',
+                'Guest test invalid: left out of the average',
+              )}
+            </Badge>
+          )}
+        </div>
+        {!guestValid && guestReason ? (
+          <p className="whitespace-pre-line text-muted-foreground wrap-anywhere">
+            {guestReason}
+          </p>
+        ) : null}
+        {guestEntries.length > 0 ? (
+          <ProblemList {...listProps} entries={guestEntries} />
+        ) : null}
+      </section>
+      <section className="space-y-2 rounded-lg border border-border p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h4 className="font-medium">
+            {tDefault(
+              'admin.aiOrderingEval.speaker.assistant',
+              'Ordering assistant',
+            )}
+          </h4>
+          <span className="font-semibold">
+            {tDefault(
+              'admin.aiOrderingEval.grading.assistantScore',
+              'Assistant score: {{score}}',
+              { score },
+            )}
+          </span>
+        </div>
+        <ProblemList {...listProps} entries={assistantEntries} />
+      </section>
+    </div>
+  );
+}
+
+function ProblemList({
+  entries,
+  problemTypes,
+  names,
+  actions,
+}: {
+  entries: { problem: EvalProblem; index: number }[];
+  problemTypes: EvalProblemType[];
+  names: EvalMenuNames;
+  actions?: (index: number) => ReactNode;
+}) {
+  const { tDefault } = useAppTranslation();
+
+  if (entries.length === 0) {
     return (
       <p className="text-muted-foreground">
         {tDefault('admin.aiOrderingEval.grading.noProblems', 'No problems.')}
@@ -291,7 +326,7 @@ function ProblemList({
 
   return (
     <ul className="divide-y divide-border">
-      {problems.map((problem, index) => {
+      {entries.map(({ problem, index }) => {
         const type = problemTypes.find(({ id }) => id === problem.type);
         const level = problem.level
           ? EVAL_PROBLEM_LEVEL_LABELS[problem.level]
@@ -305,19 +340,6 @@ function ProblemList({
 
         return (
           <li key={index} className="flex flex-wrap items-center gap-2 py-2">
-            <Badge
-              variant={problem.who === 'assistant' ? 'secondary' : 'outline'}
-            >
-              {problem.who === 'assistant'
-                ? tDefault(
-                    'admin.aiOrderingEval.speaker.assistant',
-                    'Ordering assistant',
-                  )
-                : tDefault(
-                    'admin.aiOrderingEval.speaker.guest',
-                    'Simulated guest',
-                  )}
-            </Badge>
             <span className="font-medium">
               {type?.name ?? problem.type}
               {level ? ` · ${tDefault(level.key, level.fallback)}` : ''}

@@ -100,6 +100,7 @@ const aiOrderingEvalConversationSchema =
       simulatorTrace: { type: Schema.Types.Mixed },
       grading: { type: Schema.Types.Mixed },
       gradingTranscript: { type: Schema.Types.Mixed },
+      gradingKeptGuest: { type: Schema.Types.Mixed },
       error: { type: String },
       startedAt: { type: Date },
       finishedAt: { type: Date },
