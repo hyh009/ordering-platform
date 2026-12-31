@@ -527,9 +527,9 @@ describe('the grading prompt', () => {
       AI_ORDERING_MENU_FIXTURE,
     );
 
-    expect(guestInput).toContain('也不影響顧客是否照目標扮演的判斷。');
+    expect(guestInput).toContain('也不算顧客造成的。');
     expect(assistantInput).toContain('不算任何一方的問題。');
-    expect(assistantInput).not.toContain('照目標扮演');
+    expect(assistantInput).not.toContain('顧客造成');
   });
 
   it('has no grading model where the route has no key', () => {
